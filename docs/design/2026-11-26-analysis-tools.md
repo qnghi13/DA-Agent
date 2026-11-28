@@ -16,7 +16,8 @@ who do not work with data also ask:
 - **Do these move together?** "Giảm giá nhiều thì bán được nhiều hơn không?"
 
 A single SQL query answers these badly or not at all, and a small model that improvises the method
-gets it wrong. Work on the `archive/python-analysis` branch (2026-11-13) showed this:
+gets it wrong. Work on the `archive/python-analysis` branch (2026-11-13, deleted 2026-11-28)
+showed this:
 
 - Free-form Python (`run_python`) was misused by `gpt-oss-20b`. It opened its own empty database,
   overwrote helpers, and copied numbers into code. `gpt-oss-120b` used the helpers but chose naive
@@ -114,6 +115,8 @@ This design follows the **trusted functions** pattern: the model chooses what to
 decides how.
 
 ## Starting point: the archive branch
+
+The branch was deleted on 2026-11-28, after the port. This section records what it held.
 
 `archive/python-analysis` forked before ADRs 0032–0050, so it cannot be merged. Its ADR numbers
 collide with main's, and the graph has changed since. **Port** these parts, with their tests:

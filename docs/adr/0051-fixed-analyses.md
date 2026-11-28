@@ -4,9 +4,10 @@
 
 **Context:** The agent answered "how much" and "which" with SQL. People who do not work with
 data also ask why a total changed, whether it is rising, what comes next, what is unusual, and
-whether two things move together. One SQL query answers these badly. On the `archive/python-analysis`
-branch (2026-11-13, never on main), free-form Python in the sandbox was misused by
-`gpt-oss-20b`: it opened its own empty database, overwrote helpers, and copied numbers into code.
+whether two things move together. One SQL query answers these badly. On the
+`archive/python-analysis` branch (2026-11-13, never on main, deleted 2026-11-28), free-form Python
+in the sandbox was misused by `gpt-oss-20b`: it opened its own empty database, overwrote helpers,
+and copied numbers into code.
 A fixed tool, where the model names the kind and code computes, was called on 4/4 analysis
 questions once the plan had a required field naming the analysis. Major BI products work the same
 way: Tableau Pulse, Power BI "Explain the increase", Snowflake `TOP_INSIGHTS`, and ThoughtSpot

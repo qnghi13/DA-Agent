@@ -17,8 +17,9 @@ The web renders a card from the structured result.
 statsmodels 0.15.0 (with scipy), FastAPI, pytest; React + TypeScript + Vitest, Vega-Lite.
 
 **Spec:** [2026-11-26-analysis-tools.md](2026-11-26-analysis-tools.md) (approved 2026-11-26).
-Read it in full before Task 1. Code to port is on branch `archive/python-analysis`. Read it with
-`git show archive/python-analysis:<path>`. Never merge that branch.
+Read it in full before Task 1. Code to port was on branch `archive/python-analysis`, read with
+`git show archive/python-analysis:<path>` and never merged. The branch was deleted on 2026-11-28,
+after the plan was carried out, so the `git show` commands below are a record and no longer run.
 
 ## Global Constraints
 

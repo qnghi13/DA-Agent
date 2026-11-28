@@ -13,11 +13,12 @@ giảm", "đang tăng hay giảm", "tháng sau khoảng bao nhiêu", "có gì b�
    Snowflake `TOP_INSIGHTS` và ThoughtSpot đều đi theo hướng này: thống kê do code tính, LLM chỉ
    viết lời.
 
-Nhánh `archive/python-analysis` đã thử cả hai với `gpt-oss-20b`. Khi tự viết Python, model mở
-database rỗng của riêng nó, ghi đè hàm hỗ trợ và chép tay số vào code. Model lớn hơn dùng đúng
-hàm nhưng chọn phương pháp ngây thơ, chẳng hạn lấy trung bình cộng làm dự báo. Với tool cố định,
-model gọi đúng ở 4/4 câu, nhưng chỉ sau khi bước plan có **trường bắt buộc** ghi loại phân tích.
-Model nhỏ hay bỏ qua lời dặn trong prompt, nhưng điền một enum bắt buộc thì nó làm.
+Nhánh `archive/python-analysis` (chưa từng vào main, đã xoá ngày 2026-11-28) đã thử cả hai với
+`gpt-oss-20b`. Khi tự viết Python, model mở database rỗng của riêng nó, ghi đè hàm hỗ trợ và chép
+tay số vào code. Model lớn hơn dùng đúng hàm nhưng chọn phương pháp ngây thơ, chẳng hạn lấy trung
+bình cộng làm dự báo. Với tool cố định, model gọi đúng ở 4/4 câu, nhưng chỉ sau khi bước plan có
+**trường bắt buộc** ghi loại phân tích. Model nhỏ hay bỏ qua lời dặn trong prompt, nhưng điền một
+enum bắt buộc thì nó làm.
 
 ## Năm loại và một loại mới
 
