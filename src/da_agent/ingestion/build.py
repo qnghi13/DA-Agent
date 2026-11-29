@@ -28,6 +28,7 @@ from da_agent.ingestion.spec import (
     RowRule,
     TableSpec,
 )
+from da_agent.ingestion.spelling import SpellingMerge, merge_spellings
 from da_agent.ingestion.sqltext import (
     dashes_sql,
     filled_count_sql,
@@ -77,6 +78,8 @@ MAX_NAMED_FILES = 20
 NUMBER_TYPES = ("integer", "number", "money", "quantity")
 # Excel serial numbers from 1954 to 2119. Five-digit numbers outside this range stay unparsed.
 EXCEL_SERIAL_MIN, EXCEL_SERIAL_MAX = 20000, 80000
+# The build report lists at most this many spelling groups per column, largest first.
+MAX_SPELLING_GROUPS = 20
 
 
 class ValueCount(BaseModel):
@@ -105,6 +108,11 @@ class ColumnBuild(BaseModel):
     top_values: list[ValueCount] = Field(
         default_factory=list, description="The most frequent values of a text or boolean column."
     )
+    spellings: list[SpellingMerge] = Field(
+        default_factory=list,
+        description="The largest groups of spellings code merged into one value (ADR 0056).",
+    )
+    spelling_rows: int = Field(default=0, description="Cells rewritten by every spelling merge.")
 
     @property
     def parse_rate(self) -> float:
@@ -410,15 +418,26 @@ def _build_table(
         else q(s)
         for s in raw_columns
     ]
-    dedupe = ""
+    connection.execute(
+        f"CREATE TEMP TABLE {q(stage)} AS "
+        f"SELECT {', '.join(filled)}, _source, __row{', _cell' if has_cell else ''} FROM ("
+        f"SELECT * FROM {q(marked)} WHERE __excluded IS NULL)"
+    )
+    # Spellings are merged before dedupe, so rows that differ only in spelling are repeats.
+    spellings = {
+        c.source: _merge_spellings(connection, stage, c.source)
+        for c in columns
+        if c.type == "text" and not c.keep_spellings
+    }
     if table.dedupe == "exact":
         partition = ", ".join(q(s) for s in raw_columns)
-        dedupe = f"QUALIFY row_number() OVER (PARTITION BY {partition} ORDER BY _source, __row) = 1"
-    connection.execute(
-        f"CREATE TEMP TABLE {q(stage)} AS SELECT * FROM ("
-        f"SELECT {', '.join(filled)}, _source, __row{', _cell' if has_cell else ''} FROM ("
-        f"SELECT * FROM {q(marked)} WHERE __excluded IS NULL)) {dedupe}"
-    )
+        deduped = f"{stage}__deduped"
+        connection.execute(
+            f"CREATE TEMP TABLE {q(deduped)} AS SELECT * FROM {q(stage)} QUALIFY "
+            f"row_number() OVER (PARTITION BY {partition} ORDER BY _source, __row) = 1"
+        )
+        connection.execute(f"DROP TABLE {q(stage)}")
+        connection.execute(f"ALTER TABLE {q(deduped)} RENAME TO {q(stage)}")
     selected = [f"{parse_expression(c, c.source)} AS {q(c.name)}" for c in columns]
     connection.execute(
         f"CREATE TABLE {q(table.name)} AS SELECT {', '.join(selected)}, _source, __row AS _row"
@@ -471,6 +490,9 @@ def _build_table(
         checked = _check_column(connection, table.name, stage, column)
         if column.type == "text":
             checked.values = _known_values(connection, table.name, column.name)
+            merges = spellings.get(column.source, [])
+            checked.spellings = merges[:MAX_SPELLING_GROUPS]
+            checked.spelling_rows = sum(m.rows for m in merges)
         if column.type in ("date", "datetime"):
             checked.min_value, checked.max_value = _value_range(connection, table.name, column.name)
         _profile(connection, table.name, column, checked)
@@ -485,6 +507,30 @@ def _build_table(
     connection.execute(f"DROP TABLE {q(stage)}")
     connection.execute(f"DROP TABLE {q(marked)}")
     return report
+
+
+def _merge_spellings(
+    connection: duckdb.DuckDBPyConnection, stage: str, column: str
+) -> list[SpellingMerge]:
+    """Rewrite every spelling of one value to its canonical spelling, in place (ADR 0056)."""
+    counts = connection.execute(
+        f"SELECT {q(column)}, count(*) FROM {q(stage)} WHERE {q(column)} IS NOT NULL GROUP BY 1"
+    ).fetchall()
+    merges = merge_spellings(dict(counts))
+    if not merges:
+        return []
+    mapping = f"{stage}__spellings"
+    connection.execute(f"CREATE TEMP TABLE {q(mapping)} (variant VARCHAR, canonical VARCHAR)")
+    connection.executemany(
+        f"INSERT INTO {q(mapping)} VALUES (?, ?)",
+        [(v, m.canonical) for m in merges for v in m.variants],
+    )
+    connection.execute(
+        f"UPDATE {q(stage)} SET {q(column)} = m.canonical FROM {q(mapping)} AS m "
+        f"WHERE {q(stage)}.{q(column)} = m.variant"
+    )
+    connection.execute(f"DROP TABLE {q(mapping)}")
+    return merges
 
 
 def _excluded_rules(

@@ -177,6 +177,9 @@ secrets ([ADR 0009](adr/0009-parse-uploads-in-sandbox.md)).
    Code removes exact repeats when a key of one or two columns proves them double entries, keeps
    source column names that are already identifiers, and lists the values of text columns with
    few of them for the agent ([ADR 0012](adr/0012-schema-names-values-and-double-entries.md)).
+   In text columns, code merges spellings of one value (case, spaces, tone placement, a name
+   typed without accents) before dedupe; near spellings stay apart
+   ([ADR 0056](adr/0056-spelling-merges.md)).
 7. **The user approves the spec** in the UI. Evals auto-approve.
 8. **Load into DuckDB:** the agent queries only cleaned views. Original columns stay available for
    cross-checking.

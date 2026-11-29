@@ -38,3 +38,4 @@ Mỗi cột mốc có một ghi chú tiếng Việt, theo khung sau:
 | [27. Xoá dataset](27-xoa-dataset.md) | Xoá dữ liệu người dùng: ẩn trước rồi xoá bằng job nền, kiểm kê chỗ chứa dữ liệu, bước idempotent, chờ mà không tốn lượt thử |
 | [28. Phân tích cố định](28-phan-tich-co-dinh.md) | Model chọn loại phân tích, code tính: trusted functions, phân rã cộng tính, "ở đâu" không phải "vì sao", đo bằng dữ liệu cài sẵn đáp án |
 | [29. Tầng layout](29-tang-layout.md) | Đọc bố cục sheet: code tìm vùng và vai trò dòng, model chọn phép biến đổi cố định, coverage chưa đủ nên kiểm tra hình dạng, đo bằng target viết tay và trần |
+| [30. Biến thể chính tả](30-bien-the-chinh-ta.md) | Phân tích lỗi trước khi thêm ngữ cảnh, vì sao không fuzzy, key collision, dấu thanh trong Unicode, ba tầng quyết định, đối chứng cùng phiên bản |

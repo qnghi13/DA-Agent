@@ -207,6 +207,63 @@ def test_exact_duplicates_are_removed_only_when_asked(tmp_path: Path, out: Path)
     assert (result.tables[0].raw_rows, result.tables[0].rows) == (3, 2)
 
 
+SPELLINGS = (
+    "order,item,amount\n"
+    "D1,Ống nhựa phi 21 Tiền Phong,10\n"
+    "D2,Ống Nhựa Phi 21 Tiền Phong,20\n"
+    "D3,Ong nhua phi 21 Tien Phong,30\n"
+    "D4,Ống nhựa phi 21 Tiền Phong,40\n"
+    "D5,Ống nhựa phi 27 Tiền Phong,50\n"
+)
+
+
+def test_spellings_of_one_value_are_merged_in_text_columns(tmp_path: Path, out: Path) -> None:
+    """ADR 0056: a filter on one spelling finds every row of the value."""
+    raw, report = raw_upload(tmp_path, {"t.csv": SPELLINGS})
+    column = ColumnSpec(source="amount", name="amount", type="integer")
+
+    result = build(raw / RAW_DATABASE, one_table(column), report, out)
+
+    assert rows(out, "SELECT item, sum(amount) FROM t GROUP BY item ORDER BY item") == [
+        ("Ống nhựa phi 21 Tiền Phong", 100),
+        ("Ống nhựa phi 27 Tiền Phong", 50),
+    ]
+    item = next(c for c in result.tables[0].columns if c.name == "item")
+    assert [(m.canonical, m.rows) for m in item.spellings] == [("Ống nhựa phi 21 Tiền Phong", 2)]
+    assert item.values == ["Ống nhựa phi 21 Tiền Phong", "Ống nhựa phi 27 Tiền Phong"]
+    assert rows(out, "SELECT count(*) FROM _quarantine") == [(0,)]
+
+
+def test_a_column_the_user_keeps_as_written_is_not_merged(tmp_path: Path, out: Path) -> None:
+    raw, report = raw_upload(tmp_path, {"t.csv": SPELLINGS})
+    column = ColumnSpec(source="item", name="item", keep_spellings=True)
+
+    result = build(raw / RAW_DATABASE, one_table(column), report, out)
+
+    assert rows(out, "SELECT count(DISTINCT item) FROM t") == [(4,)]
+    assert result.tables[0].columns[0].spellings == []
+
+
+def test_rows_that_differ_only_in_spelling_are_exact_duplicates(tmp_path: Path, out: Path) -> None:
+    raw, report = raw_upload(tmp_path, {"t.csv": "o,p\nD1,Sting\nD1,STING\nD2,Sting\n"})
+    column = ColumnSpec(source="o", name="o")
+
+    result = build(raw / RAW_DATABASE, one_table(column, dedupe="exact"), report, out)
+
+    assert rows(out, "SELECT o, p FROM t ORDER BY _row") == [("D1", "Sting"), ("D2", "Sting")]
+    assert result.tables[0].rows == 2
+
+
+def test_typed_columns_keep_their_text_out_of_spelling_merges(tmp_path: Path, out: Path) -> None:
+    raw, report = raw_upload(tmp_path, {"t.csv": "d\n1/2/2025\n1/2/2025 \n"})
+    column = ColumnSpec(source="d", name="d", type="date", date_formats=["dmy"])
+
+    result = build(raw / RAW_DATABASE, one_table(column), report, out)
+
+    assert result.tables[0].columns[0].spellings == []
+    assert rows(out, "SELECT count(*) FROM t WHERE d = DATE '2025-02-01'") == [(2,)]
+
+
 def test_sensitive_columns_are_hidden_whatever_the_spec_says(tmp_path: Path, out: Path) -> None:
     raw, report = raw_upload(tmp_path, {"t.csv": "Tên,CCCD,Ghi chú\nAn,001099012345,riêng\n"})
     spec = DatasetSpec(
@@ -809,7 +866,7 @@ def test_number_columns_get_distinct_range_and_mean(tmp_path: Path, out: Path) -
 
 
 def test_text_columns_get_their_most_frequent_values_with_counts(tmp_path: Path, out: Path) -> None:
-    values = ["completed"] * 4 + ["Completed"] * 2 + ["cancelled", "a", "b", "c", "x" * 80, ""]
+    values = ["completed"] * 4 + ["shipping"] * 2 + ["cancelled", "a", "b", "c", "x" * 80, ""]
     raw, report = raw_upload(tmp_path, {"t.csv": "s\n" + "\n".join(values)})
 
     result = build(raw / RAW_DATABASE, one_table(ColumnSpec(source="s", name="s")), report, out)
@@ -818,7 +875,7 @@ def test_text_columns_get_their_most_frequent_values_with_counts(tmp_path: Path,
     assert column.distinct == 7
     assert [(v.value, v.rows) for v in column.top_values] == [
         ("completed", 4),
-        ("Completed", 2),
+        ("shipping", 2),
         ("a", 1),
         ("b", 1),
         ("c", 1),

@@ -214,3 +214,15 @@ def test_only_code_decides_which_columns_are_personal_data() -> None:
     columns = {c.source: c.sensitive for c in result.spec.tables[0].columns}
     assert columns == {"Tổng": False, "SĐT": True}
     assert result.problems == [] and result.attempts == 1
+
+
+def test_a_model_cannot_keep_spellings_as_written() -> None:
+    """Only the user turns off spelling merges (ADR 0056); a model proposal never does."""
+    kept = json.dumps(
+        {"tables": [{"source": "don", "name": "orders", "columns": [
+            {"source": "Tổng", "name": "total", "keep_spellings": True}]}]}
+    )  # fmt: skip
+
+    result, _ = propose([kept])
+
+    assert [c.keep_spellings for c in result.spec.tables[0].columns] == [False]

@@ -48,6 +48,8 @@ class ColumnSpec(_Model):
     true_values: list[str] = Field(default_factory=list, max_length=20)
     sensitive: bool = False
     description: str = Field(default="", max_length=300)
+    # Set only by the user: a text column whose spellings code must not merge (ADR 0056).
+    keep_spellings: bool = False
 
 
 ConditionOp = Literal["blank", "not_blank", "equals", "starts_with", "contains"]
@@ -293,6 +295,7 @@ def sanitize_spec(spec: DatasetSpec, report: IngestReport) -> tuple[DatasetSpec,
     Sources given as a file label, such as "Orders.xlsx#Sheet1", map to the table holding it.
     Only model proposals pass here, so a column's `sensitive` is set from the raw profile: code
     decides what is personal data, and only the user hides more, on approval (ADR 0053).
+    Likewise only the user turns off spelling merges (ADR 0056).
     """
     problems: list[str] = []
     raw = {t.name: {c.name for c in t.columns} - set(META_COLUMNS) for t in report.tables}
@@ -324,7 +327,13 @@ def sanitize_spec(spec: DatasetSpec, report: IngestReport) -> tuple[DatasetSpec,
                 )
             names.add(name)
             sensitive = column.source in personal[source]
-            update = {"name": name, "date_formats": formats, "sensitive": sensitive}
+            # Only the user keeps a column's spellings as written (ADR 0056).
+            update = {
+                "name": name,
+                "date_formats": formats,
+                "sensitive": sensitive,
+                "keep_spellings": False,
+            }
             columns.append(column.model_copy(update=update))
         # Models often name a column by its clean name here; map it back to the raw column. An
         # undeclared column's clean name is its slug, as the build names it.
