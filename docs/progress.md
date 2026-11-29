@@ -17,7 +17,7 @@ challenge ended 2026-11-25: its limits no longer apply; its data stays private.
   variants not grouped 15, multi-step debt/stock 13, question reading 11, spelling variants 3,
   period 3, format 2, hidden name 1. Column descriptions echo the name or are empty (77%): not
   added. Old dev specs still hide customer names (biz_102/114/115/121, pre-ADR 0053).
-- **Spelling merges** (ADR 0056, note 30), branch `feat/spelling-merges`: build merges case,
+- **Spelling merges** (ADR 0056, note 30), on `main`: build merges case,
   spaces, tone placement, unaccented names; no fuzzy. $0 checks: 24/24 dev rebuilt
   (`eval/reports/rebuild-spellings`), 89,570 cells, no row count change; the +67 run's SQL
   rerun: 4 wrong -> right, 0 right changed; v2 padded ids merged (orders 18,453 -> 16,563,
