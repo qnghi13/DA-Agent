@@ -54,6 +54,13 @@ def number_sql(text: str) -> str:
     )
 
 
+def dashes_sql(text: str) -> str:
+    """SQL true for a cell of only dashes, such as "-" for "no score yet". In a typed column it
+    means no value: blank, not a failed parse."""
+    # Hyphen, en dash, and em dash.
+    return f"regexp_matches(trim({text}), '^[-\\x{{2013}}\\x{{2014}}]+$')"
+
+
 def filled_sql(column: str) -> str:
     """SQL that is true when a raw text cell holds something other than blanks."""
     return f"({q(column)} IS NOT NULL AND trim({q(column)}) <> '')"

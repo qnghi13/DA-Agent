@@ -62,7 +62,8 @@ def _record_problems(
             f"have their own {rule.identifier!r}, so they look like records; exclude only summary "
             "or note rows, and keep records with missing fields"
         )
-    if raw_rows and rule.rows / raw_rows > max_excluded_share:
+    # Rows of a shape that looks like subtotals are not records, so they do not count (ADR 0054).
+    if raw_rows and (rule.rows - rule.subtotal_rows) / raw_rows > max_excluded_share:
         problems.append(
             f"{table}: exclude rule {rule.reason!r} removed {rule.rows} of {raw_rows} rows "
             f"({rule.rows / raw_rows:.0%}); exclude only summary or note rows"

@@ -29,6 +29,7 @@ from da_agent.ingestion.spec import (
     TableSpec,
 )
 from da_agent.ingestion.sqltext import (
+    dashes_sql,
     filled_count_sql,
     filled_sql,
     lit,
@@ -58,9 +59,6 @@ DATE_FORMATS = {
     "ymd": ("%Y/%m/%d %H:%M:%S", "%Y/%m/%d", "%Y.%m.%d"),
 }
 VI_TEXT_DATE = r"^(\d{1,2})\s+(thg|tháng)\s*(\d{1,2}),?\s+(\d{4})$"
-# A rare shape counts as subtotals when at least this share of its rows, and at least two, equal
-# the sum of the rows above them.
-SUBTOTAL_SHARE = 0.5
 # Rows of such a shape that equal the sum of at least this many record values above them are
 # proven subtotals, and code excludes them whatever the spec's rules say (ADR 0029). One value is
 # not enough: a sale may repeat the amount of the sale before it.
@@ -122,6 +120,8 @@ class ExcludedRule(BaseModel):
     # Excluded rows with a value in an identifier column, such as an order id: likely records.
     with_identifier: int = 0
     identifier: str | None = None
+    # Excluded rows of a row shape that looks like subtotals: not records, however many (ADR 0054).
+    subtotal_rows: int = 0
 
 
 class Overlap(BaseModel):
@@ -436,9 +436,12 @@ def _build_table(
     full = f"{filled_count_sql(raw_columns)} >= {common}" if raw_columns else "false"
     identifiers = _identifier_columns(connection, marked, raw_columns) if table.exclude_rows else {}
     labels = _rule_labels(table.exclude_rows)
-    report.excluded = _excluded_rules(connection, marked, labels, full, identifiers, "true")
+    shapes = [shape_sql(raw_columns, s.columns) for s in _subtotal_shapes(raw_report)]
+    subtotal = " OR ".join(f"({s})" for s in shapes) or "false"
+    counts = (marked, labels, full, identifiers, subtotal)
+    report.excluded = _excluded_rules(connection, *counts, "true")
     if new_sources:
-        report.new_excluded = _excluded_rules(connection, marked, labels, full, identifiers, new)
+        report.new_excluded = _excluded_rules(connection, *counts, new)
         reasons = ", ".join(lit("already in " + ", ".join(d.against)) for d in table.drop_overlap)
         if reasons:
             report.new_overlap_dropped = _scalar(
@@ -490,9 +493,11 @@ def _excluded_rules(
     labels: list[str],
     full: str,
     identifiers: dict[str, str],
+    subtotal: str,
     scope: str,
 ) -> list[ExcludedRule]:
-    """Counts per exclude rule over the rows matching scope: all rows, or the new files' rows."""
+    """Counts per exclude rule over the rows matching scope: all rows, or the new files' rows.
+    `subtotal` is SQL true for rows of a shape that looks like subtotals."""
     rules = []
     for position, label in enumerate(labels, start=1):
         excluded = f"SELECT count(*) FROM {q(marked)} WHERE __excluded = {lit(label)} AND {scope}"
@@ -501,6 +506,7 @@ def _excluded_rules(
             position=position,
             rows=_scalar(connection, excluded),
             full_rows=_scalar(connection, f"{excluded} AND {full}"),
+            subtotal_rows=_scalar(connection, f"{excluded} AND ({subtotal})"),
         )
         for column, form in identifiers.items():
             same_form = f"{signature_sql(q(column))} = {lit(form)}"
@@ -744,11 +750,7 @@ def _drop_overlaps(
 
 def _subtotal_shapes(raw_report: TableReport) -> list[RowShape]:
     """Rare row shapes whose rows mostly equal the sum of the rows above them."""
-    return [
-        shape
-        for shape in raw_report.rare_shapes
-        if shape.sums_above >= 2 and shape.sums_above >= SUBTOTAL_SHARE * shape.rows
-    ]
+    return [shape for shape in raw_report.rare_shapes if shape.looks_like_subtotals()]
 
 
 def _exclude_proven_subtotals(
@@ -945,6 +947,8 @@ def _check_column(
     report = ColumnBuild(name=column.name, source=column.source, type=column.type)
     raw = q(column.source)
     non_blank = f"{scope} AND {raw} IS NOT NULL AND trim({raw}) <> ''"
+    if column.type != "text":
+        non_blank += f" AND NOT {dashes_sql(raw)}"  # "-" is no value in a typed column
     report.non_blank = _scalar(connection, f"SELECT count(*) FROM {q(stage)} WHERE {non_blank}")
     if column.type == "text":
         report.parsed = report.non_blank

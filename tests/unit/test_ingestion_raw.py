@@ -348,6 +348,139 @@ def test_rare_rows_that_equal_the_sum_of_the_rows_above_are_counted(
     assert shapes[("Ngày",)].sums_above == 0
 
 
+def household_book() -> str:
+    """A family budget: two entries a day, then the day's total, so totals are a third of the
+    rows (public test v2 had 30%)."""
+    lines = ["Người trả,Ngày mua,Tên khoản,Chi"]
+    for day in range(1, 31):
+        a, b = 100 + day, 200 + 3 * day
+        lines += [
+            f"An,{day:02d}.01.2024,Gạo,{a}.000đ",
+            f"Bình,{day:02d}.01.2024,Rau,{b}000",
+        ]
+        lines += [f",,Cộng ngày {day:02d}.01,{a + b}.000đ"]
+    return "\n".join(lines) + "\n"
+
+
+def test_frequent_rows_that_equal_the_sum_of_the_rows_above_are_still_reported(
+    upload: Path, out: Path
+) -> None:
+    (upload / "t.csv").write_text(household_book(), encoding="utf-8")
+
+    report = ingest(upload, out)
+
+    [shape] = by_name(report, "t").rare_shapes
+    assert (shape.columns, shape.rows, shape.sums_above) == (["Tên khoản", "Chi"], 30, 30)
+
+
+def test_frequent_sparse_records_are_not_reported(upload: Path, out: Path) -> None:
+    lines = ["Mã,Tiền,Ghi chú"]
+    lines += [f"D{i},{1000 + 7 * i},{'gấp' if i % 3 else ''}" for i in range(60)]
+    (upload / "t.csv").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    report = ingest(upload, out)
+
+    assert by_name(report, "t").rare_shapes == []
+
+
+def grade_book(students: int = 10) -> str:
+    """A student's id, name, and class only on the first of their subject rows."""
+    lines = ["Mã HS,Họ tên,Lớp,Môn,Điểm"]
+    for n in range(students):
+        lines.append(f"HS{n:03d},Học sinh {n},6A,Toán,{5 + n % 5}")
+        lines += [f",,,Văn,{6 + n % 4}", f",,,Anh,{7 + n % 3}"]
+    return "\n".join(lines) + "\n"
+
+
+def test_columns_filled_only_on_a_groups_first_row_are_reported(upload: Path, out: Path) -> None:
+    (upload / "t.csv").write_text(grade_book(), encoding="utf-8")
+
+    report = ingest(upload, out)
+
+    [group] = by_name(report, "t").blank_groups
+    assert (group.columns, group.blank_rows) == (["Mã HS", "Họ tên", "Lớp"], 20)
+    assert [e["_row"] for e in group.examples] == ["2", "3", "4"]
+    assert group.examples[1] == {"_row": "3", "Môn": "Văn", "Điểm": "6"}
+
+
+def test_a_column_blank_on_its_own_is_not_a_blank_group(upload: Path, out: Path) -> None:
+    lines = ["Mã,Tiền,Ghi chú"] + [
+        f"D{i},{1000 + i},{'gấp' if i % 3 == 0 else ''}" for i in range(30)
+    ]
+    (upload / "t.csv").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    report = ingest(upload, out)
+
+    assert by_name(report, "t").blank_groups == []
+
+
+def test_columns_blank_on_a_files_first_row_are_not_a_blank_group(upload: Path, out: Path) -> None:
+    """A discount code and its amount, blank together on most orders, start blank too."""
+    lines = ["Mã,Tiền,Mã giảm,Giảm"]
+    lines += [f"D{i},{1000 + i},{'KM' if i % 4 == 1 else ''},{'50' if i % 4 == 1 else ''}"
+              for i in range(40)]  # fmt: skip
+    (upload / "t.csv").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    report = ingest(upload, out)
+
+    assert by_name(report, "t").blank_groups == []
+
+
+def test_a_group_whose_first_row_became_several_records_is_reported(
+    upload: Path, out: Path
+) -> None:
+    """An unpivoted attendance sheet: a student's first month row gives several day records
+    with the id, the later months' records have none."""
+    lines = ["Mã HS,Họ tên,Tháng,Ngày,Điểm danh"]
+    for n in range(10):
+        lines += [f"HS{n:03d},Học sinh {n},9,{d},x" for d in (1, 2, 3)]
+        lines += [f",,10,{d},x" for d in (1, 2, 3)]
+    (upload / "t.csv").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    report = ingest(upload, out)
+
+    [group] = by_name(report, "t").blank_groups
+    assert group.columns == ["Mã HS", "Họ tên"]
+
+
+def test_columns_blank_only_on_subtotal_rows_are_not_a_blank_group(upload: Path, out: Path) -> None:
+    """A day's total row leaves the payer and date blank: it closes the day, it does not
+    continue it."""
+    (upload / "t.csv").write_text(household_book(), encoding="utf-8")
+
+    report = ingest(upload, out)
+
+    assert by_name(report, "t").blank_groups == []
+
+
+def test_optional_columns_with_repeated_values_are_not_a_blank_group(
+    upload: Path, out: Path
+) -> None:
+    """A container and its count, written on some deliveries only: values repeat, so they are
+    not written once per group."""
+    lines = ["Ngày,Hàng,Đồ đựng,Số đồ đựng"]
+    lines += [
+        f"{i},Cam,{'sọt' if i % 2 == 0 else ''},{'2' if i % 2 == 0 else ''}" for i in range(40)
+    ]
+    (upload / "t.csv").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    report = ingest(upload, out)
+
+    assert by_name(report, "t").blank_groups == []
+
+
+def test_a_short_block_of_unique_rows_is_not_a_blank_group(upload: Path, out: Path) -> None:
+    """A small table beside a long one: its rows are filled one after another, not one per
+    group."""
+    lines = ["Ngày,Chi,Ngày thu,Thu"]
+    lines += [f"{i},{100 + i},{i if i < 10 else ''},{500 + i if i < 10 else ''}" for i in range(40)]
+    (upload / "t.csv").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    report = ingest(upload, out)
+
+    assert by_name(report, "t").blank_groups == []
+
+
 def test_hostile_column_names_stay_data_in_row_shapes(upload: Path, out: Path) -> None:
     hostile = 'x"); DROP TABLE t; --'
     header = f'"{hostile.replace(chr(34), chr(34) * 2)}",b'

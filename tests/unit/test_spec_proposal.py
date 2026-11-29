@@ -94,6 +94,25 @@ def test_the_prompt_shows_rare_row_shapes_with_examples() -> None:
     assert "TỔNG NGÀY 01/02" in prompt
 
 
+def test_the_prompt_shows_columns_blank_together_with_consecutive_rows() -> None:
+    from da_agent.ingestion.report import BlankGroup
+
+    REPORT.tables[0].blank_groups = [
+        BlankGroup(
+            columns=["Tổng"],
+            blank_rows=20,
+            examples=[{"_row": "2", "Tổng": "HS001"}, {"_row": "3", "SĐT": "<sensitive>"}],
+        )
+    ]
+    try:
+        _, adapter = propose([GOOD])
+    finally:
+        REPORT.tables[0].blank_groups = []
+
+    prompt = "\n".join(m.content or "" for m in adapter.requests[0].messages)
+    assert "blank_groups" in prompt and "HS001" in prompt
+
+
 def test_invalid_json_is_sent_back_for_repair() -> None:
     result, adapter = propose(['{"tables": [{"source": "don", "name": "Bad Name"}]}', GOOD])
 
@@ -179,3 +198,19 @@ def test_broken_parts_are_dropped_and_the_rest_is_still_built() -> None:
     assert built and built[0].relationships == []
     assert result.spec.tables[0].columns[0].type == "money"
     assert any("unknown column x.y" in p for p in result.problems)
+
+
+def test_only_code_decides_which_columns_are_personal_data() -> None:
+    """A model once hid student ids as "ID numbers", which broke every per-student question
+    (ADR 0053). Its `sensitive` is ignored: the raw profile's flag stands either way."""
+    marked = json.dumps(
+        {"tables": [{"source": "don", "name": "orders", "columns": [
+            {"source": "Tổng", "name": "total", "type": "money", "sensitive": True},
+            {"source": "SĐT", "name": "phone", "sensitive": False}]}]}
+    )  # fmt: skip
+
+    result, _ = propose([marked])
+
+    columns = {c.source: c.sensitive for c in result.spec.tables[0].columns}
+    assert columns == {"Tổng": False, "SĐT": True}
+    assert result.problems == [] and result.attempts == 1

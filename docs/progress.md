@@ -1,20 +1,20 @@
 # Progress
 
-Loaded into every session; keep it under 60 lines and replace stale content. **Last updated:** 2026-11-27 (layout layer)
+Loaded into every session; keep it under 60 lines and replace stale content. **Last updated:** 2026-11-29 (v2 fixes)
 **Phase:** product, deeper analysis for non-technical users, in order B -> C -> D (user,
 2026-11-26): B fixed analyses (done), C insight cards, D multi-step deep analysis. The Zalo
 challenge ended 2026-11-25: its limits no longer apply; its data stays private.
 ## Next step
-- **General layouts** (ADR 0052, note 29, design + plan 2026-11-27) on `main` (d965f29, not
-  pushed): crash fix for line breaks in cells, then the
-  layout layer (grid regions and row roles, flagged sheet families, a `LayoutSpec` of fixed
-  operators, coverage and shape checks, layout in `DatasetSpec.layout`, `DA_AGENT_INGEST_ROUTES`).
-  `docs/eval/layout.md`: dev 30 -> 48/49 (`gpt-oss-120b`, twice); held-out once 33 -> 38/47
-  ($0.15). 2026-11-28: the four held-out misses fixed on a synthetic upload (6/6, $0.03); dev
-  still 48/49. Next: a new unseen set to measure generality again.
-- **Analysis tools B** (ADR 0051, note 28, design + plan 2026-11-26) on branch
-  `feat/analysis-tools`: `analyze` with explain_change, trend, forecast, correlation,
-  outliers computed in the sandbox; card, "Vì sao thay đổi?" button, drill chip in the web.
+- **General layouts** (ADR 0052, note 29) on `main`: regions, row roles, flagged families, a
+  `LayoutSpec` of fixed operators, coverage and shape checks, `DA_AGENT_INGEST_ROUTES`.
+  `docs/eval/layout.md`: dev 30 -> 48/49; held-out once 33 -> 38/47 (misses fixed on synthetic,
+  6/6). 2026-11-28, public test v2 (`private_test_v2/`, gitignored), 8 new shops: code-only
+  12 -> **17/17** ($0.020), easier than held-out; 9 reused-id shops left out. Build on v2
+  ($0.035): exclusion precision 100%, recall 3.5% (daily totals, 30% of a table, not rare): ADR
+  0054 + share check: 921/921 in a real run. ADR 0053: code alone decides personal data.
+  ADR 0055: fill-down hints, `-` is no value. Branch `fix/public-test-v2-ingestion`.
+- **Analysis tools B** (ADR 0051, note 28, design + plan 2026-11-26) on `main`: `analyze` with
+  explain_change, trend, forecast, correlation, outliers in the sandbox; card, "Vì sao thay đổi?".
   Checked in the running app ($0.006). Eval ($0.042, 3 attempts): right kind 8/10 each,
   correct 6/8/7 of 10, controls 6/6 without analysis. `smoke` graph +17 off vs +14 on ($0.13,
   one run each: noise). Next: fix the eval's ambiguous drinks question, suggest dimensions to
@@ -51,7 +51,7 @@ challenge ended 2026-11-25: its limits no longer apply; its data stays private.
 ## Waiting on the user
 - No rows, questions, rulebook, or answers in any commit or image (organiser rules). When the
   challenge ends: delete `train/`, `eval/reports/`, and Docker volumes with eval data.
-## Spend so far: about $4.42 (agent runs $3.55, spec proposals $0.57, layouts $0.21, demos $0.08).
+## Spend so far: about $4.51 (agent runs $3.55, spec proposals $0.61, layouts $0.26, demos $0.08).
 - Open: Vietnamese chart requests drew a chart in 1 of 3 Groq runs (`make_chart` text is English).
 ## Watch out
 - 30 questions on Groq cost about $0.05–0.10, and results vary run to run: compare totals.

@@ -109,3 +109,101 @@ of abbreviations where many rows fill one cell, and a monthly sales book ending 
   checked.
 
 Dev after these fixes: 48 / 49 ($0.017), and no older shop is flagged.
+
+## Public test v2, new shops (run once, 2026-11-28)
+
+The organisers' second public set has 17 shops. Nine reuse v1 ids with the same files and sheets
+and regenerated rows; they were read closely during dev or after held-out, so they are left out.
+The eight new shops (a family budget, two school offices, a bakery, an online clothes shop, a
+payroll, a boarding house, a flower shop) got 17 targets, written with the rules above before
+any model run (`private_test_v2/layout_targets/`, not committed). The flower shop's monthly book
+is close to a v1 held-out family; the others are layouts not seen before. Nothing was changed in
+code for this run.
+
+One target rule was missed in the first reading and added after the code-only baseline, before
+the model run: a header printed again inside the table is not a record, and a family with one
+is a layout family whose totals are not records either (as v1's invoice list). The first reading
+looked only for sparse rows, and reprinted headers are full width. Four targets changed; with
+the first version the code-only baseline scored 16 / 17, four of them false passes.
+
+| Run | Targets passed | Cost |
+|---|---|---|
+| Code-only raw ingest | 12 / 17 | $0 |
+| Groq `gpt-oss-120b` proposes (code of `main`, 9ce48aa) | 17 / 17 | $0.020 (12 calls, 116,000 tokens) |
+
+Code flagged five families and no others: attendance with days 1–31 as columns (`unpivot`), two
+sheets with the header reprinted every page and daily totals in between, a payroll with
+reprinted headers, and a boarding-house book with a title and a price line over the header. The
+three shops whose sheets are one header row, then records, stayed on the fast path with no call.
+
+What this does and does not show:
+- The common shapes generalise: titles over the header, reprinted headers, interleaved totals,
+  and days as columns, on data from shops never seen.
+- The set is easier than the v1 held-out: only one family needed a reshape. There are no
+  paired rows, records packed in cells, side-by-side tables, or multi-row headers, so it says
+  nothing new about the operators that failed there.
+- Noted, not fixed: the boarding-house book lost two rounds to schema limits (the model took the
+  reprinted header mid-table as a second header row, then repeated an `exclude` kind), and the
+  feedback fixed it on the third. The model also adds constant cells (title, the first legend
+  cell, a price line) as context columns that never change.
+- Not checked here: on the fast path, the budget's daily subtotals and the flower shop's month
+  totals and note lines stay at raw by design. Whether build excludes them is for the
+  exclusion eval, which has not run on these shops.
+
+### Build on the v2 shops (2026-11-28)
+
+The eight new shops were prepared end to end in sandboxes (`eval.ingestion.prepare`: layouts by
+`gpt-oss-120b`, specs by `gpt-oss-20b`), $0.035 (25 calls: $0.017 layouts, $0.018 specs). The
+layout targets were scored again on this run's raw tables: 17 / 17 again.
+
+Exclusion labels were written before the run by the method of `eval/ingestion/labels/README.md`
+(rare row shapes and total or note words, every group reviewed by hand): 1,564 rows that are not
+records. 610 of them sit in the four families this run reshaped, where the layout drops them at
+raw, so they do not apply; any build exclusion there counts as wrong.
+
+| Shop | Labelled rows | Excluded correctly | Missed | Wrong |
+|---|---|---|---|---|
+| Family budget (daily subtotals) | 921 | 0 | 921 | 0 |
+| Flower shop (month totals, note lines) | 33 | 33 | 0 | 0 |
+| The other six | 0 | 0 | 0 | 0 |
+| Total | 954 | 33 | 921 | 0 |
+
+Precision 100%, recall 3.5%. Cause of the misses: the subtotal rows are 30% of the table, and
+row shapes are reported as possible subtotals only under 5% (`RARE_SHAPE_SHARE`). So the spec
+model saw no hint and wrote no rule, and the code proof (ADR 0029) never ran: on that shape it
+would prove 715 of the 921 (the rest close days with a single record, which ADR 0029 does not
+prove). A budget with few entries a day has many subtotals; the 5% share assumed busy shops.
+
+Found on the way, not exclusion:
+- **Identifiers hidden as personal data.** The spec model marked the student id `sensitive` in
+  both school shops (raw profiling did not), so it is hidden from every table: no per-student
+  question or join is possible, and the attendance rows look like 45,793 repeats. It also hid
+  names of a payer, a tenant, and a buyer, but kept the payroll's staff ids and names.
+- No `fill_down` was proposed for the grade book or attendance, whose student cells are filled
+  only on a student's first row.
+- A `-` meaning "no score yet" (stated in the shop's description) is not read as blank: two
+  score columns parse at 76% and 84%.
+- One relationship was dropped for a column name with Vietnamese letters.
+
+After ADR 0054 (frequent sparse shapes that look like subtotals are reported), with no model
+call: raw ingests of the 24 DataMate dev shops, the 7 private dev shops, and the other seven v2
+shops report no new shape. The family budget rebuilt from its saved spec (which has no rule)
+excludes 715 of its 921 daily totals by the code proof, precision 100%, recall 78% (all labelled
+rows: 748 of 954). The 206 left close days with a single entry; they are now sent to the spec
+model as kept subtotals, which a real run has not checked yet. The total over all rows is 6%
+above the true one instead of 100%.
+
+The spec model then wrote a correct rule for all 921 totals, but the check that a rule removes at
+most 10% of a table dropped it as a rule that removes records. With that check fixed too (it no
+longer counts rows of a shape that looks like subtotals), one real run (`gpt-oss-20b`, 2 calls,
+$0.001) excluded 921 of 921, precision 100%, and the table sums to the true total.
+
+Two more fixes after these runs (ADR 0055), measured on the two school shops with one real run
+($0.016): a cell of only dashes is no value in a typed column, so the score columns parse at 100%
+(were 76% and 84%); and the profile lists columns blank together and written once per group
+(`blank_groups`), with consecutive rows, so the spec model filled the student id, name, and
+class in the grade book and the attendance table. Every row has a student, attendance has one
+row per student, month, and day (was 45,793 repeats), and grades join the student list. Raw
+ingests with no model call list blank groups only on those two tables and on three DataMate dev
+order tables whose saved specs already fill the same columns. Open: "x" in the tuition columns
+means "paid the rest" (from the description), which no parse rule covers.

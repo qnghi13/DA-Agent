@@ -291,9 +291,12 @@ def sanitize_spec(spec: DatasetSpec, report: IngestReport) -> tuple[DatasetSpec,
     """Drop or rename what check_spec would reject, so the rest of the spec can still be built.
 
     Sources given as a file label, such as "Orders.xlsx#Sheet1", map to the table holding it.
+    Only model proposals pass here, so a column's `sensitive` is set from the raw profile: code
+    decides what is personal data, and only the user hides more, on approval (ADR 0053).
     """
     problems: list[str] = []
     raw = {t.name: {c.name for c in t.columns} - set(META_COLUMNS) for t in report.tables}
+    personal = {t.name: {c.name for c in t.columns if c.profile.sensitive} for t in report.tables}
     by_label = {s.source: t.name for t in report.tables for s in t.sources}
     by_label.update({s.source.split("#", 1)[0]: t.name for t in report.tables for s in t.sources})
     tables: list[TableSpec] = []
@@ -320,7 +323,9 @@ def sanitize_spec(spec: DatasetSpec, report: IngestReport) -> tuple[DatasetSpec,
                     f"{table.name}.{name}: dmy and mdy together are ambiguous; kept the first"
                 )
             names.add(name)
-            columns.append(column.model_copy(update={"name": name, "date_formats": formats}))
+            sensitive = column.source in personal[source]
+            update = {"name": name, "date_formats": formats, "sensitive": sensitive}
+            columns.append(column.model_copy(update=update))
         # Models often name a column by its clean name here; map it back to the raw column. An
         # undeclared column's clean name is its slug, as the build names it.
         by_clean = {slug(c): c for c in sorted(raw[source])}

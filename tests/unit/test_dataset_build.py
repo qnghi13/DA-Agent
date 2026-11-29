@@ -70,6 +70,30 @@ def test_numbers_in_local_formats(tmp_path: Path, out: Path) -> None:
     ]
 
 
+def test_a_cell_of_only_dashes_is_no_value_in_a_typed_column(tmp_path: Path, out: Path) -> None:
+    """Score books write "-" for "no score yet"; it is blank, not a failed number."""
+    values = ["7.5", "-", " \u2013 ", "\u2014", "--", "-3", "abc"]  # en and em dashes
+    raw, report = raw_upload(tmp_path, {"t.csv": "v\n" + "\n".join(f'"{v}"' for v in values)})
+
+    result = build(
+        raw / RAW_DATABASE, one_table(ColumnSpec(source="v", name="v", type="number")), report, out
+    )
+
+    assert [r[0] for r in rows(out, "SELECT v FROM t ORDER BY _row")] == [
+        7.5, None, None, None, None, -3, None
+    ]  # fmt: skip
+    column = result.tables[0].columns[0]
+    assert (column.non_blank, column.parsed, column.failed_samples) == (3, 2, ["abc"])
+
+
+def test_a_dash_stays_text_in_a_text_column(tmp_path: Path, out: Path) -> None:
+    raw, report = raw_upload(tmp_path, {"t.csv": "v\n-\nx\n"})
+
+    build(raw / RAW_DATABASE, one_table(ColumnSpec(source="v", name="v")), report, out)
+
+    assert rows(out, "SELECT v FROM t ORDER BY _row") == [("-",), ("x",)]
+
+
 def test_money_and_integers_are_whole_numbers(tmp_path: Path, out: Path) -> None:
     raw, report = raw_upload(tmp_path, {"t.csv": "a,b\n1000.6,7\n2,2.5\n"})
     spec = DatasetSpec(
@@ -728,6 +752,43 @@ def test_subtotals_a_narrow_rule_missed_are_proven_by_their_own_day(
 
     assert result.tables[0].proven_subtotals == 4
     assert rows(out, "SELECT count(*), sum(CAST(tien AS INTEGER)) FROM t") == [(180, 180_000)]
+
+
+def test_daily_totals_in_a_book_with_few_entries_a_day_are_proven(
+    tmp_path: Path, out: Path
+) -> None:
+    """Totals are a third of the rows, too many to be rare, and the spec has no rule for them."""
+    lines = ["Người trả,Ngày mua,Tên khoản,Chi"]
+    for day in range(1, 31):
+        lines += [
+            f"An,{day:02d}.01.2024,Gạo,{100 + day}000",
+            f"Bình,{day:02d}.01.2024,Rau,50000",
+        ]
+        lines += [f",,Cộng ngày {day:02d}.01,{150 + day}000"]
+    raw, report = raw_upload(tmp_path, {"t.csv": "\n".join(lines) + "\n"})
+    spec = one_table(ColumnSpec(source="Chi", name="chi", type="money"))
+
+    result = build(raw / RAW_DATABASE, spec, report, out)
+
+    assert result.tables[0].proven_subtotals == 30
+    assert rows(out, "SELECT count(*), sum(chi) FROM t") == [(60, 30 * 150_000 + 465_000)]
+
+
+def test_a_rule_reports_how_many_of_its_rows_belong_to_a_subtotal_shape(
+    tmp_path: Path, out: Path
+) -> None:
+    lines = ["Người trả,Ngày mua,Tên khoản,Chi"]
+    for day in range(1, 31):
+        lines += [f"An,{day:02d}.01.2024,Gạo,{100 + day}000"]
+        lines += [f"Bình,{day:02d}.01.2024,Rau,50000", f",,Cộng ngày {day:02d}.01,{150 + day}000"]
+    raw, report = raw_upload(tmp_path, {"t.csv": "\n".join(lines) + "\n"})
+    totals = RowRule(when=[RowCondition(column="Tên khoản", op="starts_with", value="cộng ngày")])
+    spec = DatasetSpec(tables=[TableSpec(source="t", name="t", exclude_rows=[totals])])
+
+    result = build(raw / RAW_DATABASE, spec, report, out)
+
+    [rule] = result.tables[0].excluded
+    assert (rule.rows, rule.subtotal_rows) == (30, 30)
 
 
 # Column profile (docs/design/2026-11-14-data-overview.md)

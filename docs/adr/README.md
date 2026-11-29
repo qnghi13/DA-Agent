@@ -57,3 +57,6 @@ decision, add a new ADR and mark the old one as superseded.
 | [0050](0050-dataset-deletion.md) | A dataset is deleted by a background job; the API only hides it first | Accepted |
 | [0051](0051-fixed-analyses.md) | Fixed analyses: the model names one, code computes it in the sandbox | Accepted |
 | [0052](0052-layout-layer.md) | Sheet layouts: code finds the structure, the model picks fixed operators, code checks coverage and shape | Accepted |
+| [0053](0053-code-decides-personal-data.md) | Code decides which columns are personal data; a model proposal cannot hide more | Accepted |
+| [0054](0054-frequent-subtotal-shapes.md) | A frequent sparse row shape is reported when it looks like subtotals | Accepted |
+| [0055](0055-fill-down-hints-and-dash-cells.md) | Code shows fill-down groups to the spec model, and a dash cell is no value | Accepted |

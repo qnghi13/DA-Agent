@@ -150,6 +150,25 @@ def test_a_rule_that_excludes_too_many_rows_is_a_problem() -> None:
     ]
 
 
+def test_rows_of_a_subtotal_shape_do_not_count_toward_the_share() -> None:
+    """A book with few entries a day has a total for every few records (ADR 0054)."""
+    from da_agent.ingestion.build import ExcludedRule
+
+    report = build_report(parsed=100)
+    table = report.tables[0]
+    table.raw_rows = 1000
+    table.excluded = [
+        ExcludedRule(reason="daily totals", rows=300, subtotal_rows=300),
+        ExcludedRule(reason="x", rows=300, subtotal_rows=100),
+    ]
+
+    problems = parse_problems(report, max_excluded_share=0.1)
+
+    assert problems == [
+        "orders: exclude rule 'x' removed 300 of 1000 rows (30%); exclude only summary or note rows"
+    ]
+
+
 def test_kept_subtotals_and_rules_on_full_rows_are_problems() -> None:
     from da_agent.ingestion.build import ExcludedRule, SubtotalCheck
 

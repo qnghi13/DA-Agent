@@ -163,7 +163,10 @@ secrets ([ADR 0009](adr/0009-parse-uploads-in-sandbox.md)).
    carry `_cell`, the sheet range of each record, and the chosen layout is stored in the approved
    spec ([ADR 0052](adr/0052-layout-layer.md)).
 4. **Profile:** per-column statistics and value patterns, plus rare row shapes (sets of filled
-   columns) with example rows, which point at subtotal and note rows.
+   columns) with example rows, which point at subtotal and note rows. A frequent sparse shape is
+   reported too when it looks like subtotals ([ADR 0054](adr/0054-frequent-subtotal-shapes.md)),
+   and columns blank together and written once per group are listed as fill-down hints
+   ([ADR 0055](adr/0055-fill-down-hints-and-dash-cells.md)).
 5. **LLM proposes a `DatasetSpec`** from the profile and the user's description: column types and
    roles, parsing, fill-down and dedupe rules, rules that exclude non-record rows, relationships,
    glossary, business rules, data time range, sensitive columns.
@@ -188,7 +191,8 @@ Implemented in `src/da_agent/ingestion/`:
   and 8, sandbox job `build`), and `pipeline.py`, which repairs a spec up to 3 times.
 - Code, not the model, settles what code can tell: groups of three digits always mean thousands,
   and a column cannot be both day-first and month-first.
-- Columns the raw profile marks sensitive are always hidden. The spec can hide more, never fewer.
+- Columns the raw profile marks sensitive are always hidden. Only the user hides more, on
+  approval: a model proposal's `sensitive` is replaced by the profile's (ADR 0053).
 - Invalid parts of a proposal are dropped one column at a time and sent back for repair.
 - A parse rate shows how many values parsed, not whether they parsed correctly. A wrong number
   format once read `22,000` as 22 at a 99% parse rate.

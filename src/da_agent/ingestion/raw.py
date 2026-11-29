@@ -26,6 +26,7 @@ from da_agent.ingestion.limits import IngestLimits
 from da_agent.ingestion.profile import SAMPLE_CHARS, SENSITIVE_MARK, ColumnStats, classify
 from da_agent.ingestion.readers import ReadError, Row, Sheet, read_csv, read_sqlite, read_xlsx
 from da_agent.ingestion.report import (
+    BlankGroup,
     ColumnProfile,
     ColumnReport,
     FileReport,
@@ -34,7 +35,7 @@ from da_agent.ingestion.report import (
     SourceReport,
     TableReport,
 )
-from da_agent.ingestion.sqltext import sums_above_sql
+from da_agent.ingestion.sqltext import filled_sql, shape_sql, sums_above_sql
 
 RAW_DATABASE = "raw.duckdb"
 SOURCE_COLUMN, ROW_COLUMN, CELL_COLUMN = "_source", "_row", "_cell"
@@ -50,10 +51,19 @@ _BLANK_ROW_LIMIT = 1000
 # inside a quoted cell can make it pick the wrong one and reject the file.
 _LINE_END = "\n"
 # Row shapes rarer than this, with fewer filled cells than the common shape, are reported. They are
-# often subtotal or note rows that the DatasetSpec should exclude.
+# often subtotal or note rows that the DatasetSpec should exclude. A more frequent sparse shape is
+# reported only when it looks like subtotals: a book with two entries a day has a total for every
+# two records (ADR 0054).
 RARE_SHAPE_SHARE = 0.05
 MAX_RARE_SHAPES = 5
 SHAPE_EXAMPLES = 2
+# Columns blank together on at least this share of rows are a fill_down hint (ADR 0055).
+BLANK_GROUP_SHARE = 0.2
+# ...and at least this share of a key's filled-down blocks hold a blank row. Measured
+# 2026-11-28: true groups 0.55 to 1.0, a short table beside a long one 0.34 or less.
+BLANK_GROUP_FOLLOWED = 0.5
+MAX_BLANK_GROUP_COLUMNS = 20
+BLANK_GROUP_EXAMPLES = 3
 
 
 @dataclass
@@ -579,19 +589,149 @@ def _create_table(
     reports = [ColumnReport(name=column, profile=profiles[column]) for column in columns]
     reports += [ColumnReport(name=m, profile=ColumnProfile()) for m in meta]
     sensitive = {column for column in columns if profiles[column].sensitive}
+    shapes = _rare_shapes(connection, name, columns, sensitive)
+    subtotals = [s.columns for s in shapes if s.looks_like_subtotals()]
     return TableReport(
         name=name,
         sources=[],
         row_count=0,
         columns=reports,
-        rare_shapes=_rare_shapes(connection, name, columns, sensitive),
+        rare_shapes=shapes,
+        blank_groups=_blank_groups(connection, name, columns, sensitive, subtotals),
     )
+
+
+def _blank_groups(
+    connection: duckdb.DuckDBPyConnection,
+    table: str,
+    columns: list[str],
+    sensitive: set[str],
+    subtotals: list[list[str]],
+) -> list[BlankGroup]:
+    """Sets of two or more columns blank on exactly the same rows, on at least
+    BLANK_GROUP_SHARE of them, written once per group, and blank mostly on records rather than
+    on rows of a shape that looks like subtotals, which close a group instead of continuing it."""
+    if not columns:
+        return []
+    name = _quote(table)
+    counts = ", ".join(f"count(*) FILTER (WHERE NOT {filled_sql(c)})" for c in columns)
+    row = connection.execute(f"SELECT count(*), {counts} FROM {name}").fetchone()  # noqa: S608
+    if row is None:
+        return []
+    total, blanks = row[0], dict(zip(columns, row[1:], strict=True))
+    candidates = [c for c in columns if BLANK_GROUP_SHARE * total <= blanks[c] < total]
+    groups: list[list[str]] = []
+    for column in candidates[:MAX_BLANK_GROUP_COLUMNS]:
+        for group in groups:
+            first = group[0]
+            differ = (
+                f"SELECT count(*) FROM {name} "  # noqa: S608
+                f"WHERE {filled_sql(first)} <> {filled_sql(column)}"
+            )
+            if blanks[first] == blanks[column] and connection.execute(differ).fetchone() == (0,):
+                group.append(column)
+                break
+        else:
+            groups.append([column])
+    found = []
+    for group in groups:
+        key = filled_sql(group[0])
+        if len(group) < 2 or not _written_once_per_group(connection, name, group, key):
+            continue
+        if subtotals:
+            shape = " OR ".join(f"({shape_sql(columns, c)})" for c in subtotals)
+            on_totals = connection.execute(
+                f"SELECT count(*) FROM {name} WHERE NOT {key} AND ({shape})"  # noqa: S608
+            ).fetchone()
+            if on_totals is not None and 2 * on_totals[0] >= blanks[group[0]]:
+                continue
+        examples = _group_examples(connection, table, columns, key, sensitive)
+        found.append(BlankGroup(columns=group, blank_rows=blanks[group[0]], examples=examples))
+    return found
+
+
+def _written_once_per_group(
+    connection: duckdb.DuckDBPyConnection, name: str, group: list[str], key: str
+) -> bool:
+    """Signs that the group's cells are written once per group: filled on every source's first
+    row, and one column (an order or student id) whose values, filled down, each make one block
+    of rows, most blocks holding blank rows, and whose filled rows after a blank row always
+    bring a new value. Optional columns repeat their values after blanks, and a short table
+    beside a long one leaves blanks only in its last block. A group's
+    first row may have become several records, as in an unpivoted sheet."""
+    starts_blank = (
+        f"SELECT count(*) FROM (SELECT arg_min({key}, rowid) AS f FROM {name} "  # noqa: S608
+        f"GROUP BY {SOURCE_COLUMN}) WHERE NOT f"
+    )
+    if connection.execute(starts_blank).fetchone() != (0,):
+        return False
+    return any(_blocks_one_per_value(connection, name, column) for column in group)
+
+
+def _blocks_one_per_value(connection: duckdb.DuckDBPyConnection, name: str, column: str) -> bool:
+    value = f"CASE WHEN {filled_sql(column)} THEN {_quote(column)} END"
+    order = f"PARTITION BY {SOURCE_COLUMN} ORDER BY rowid"
+    down = f"last_value({value} IGNORE NULLS) OVER ({order})"
+    window = "OVER (PARTITION BY s ORDER BY r)"
+    row = connection.execute(
+        f"WITH f AS (SELECT {SOURCE_COLUMN} AS s, rowid AS r, {down} AS v, "  # noqa: S608
+        f"{filled_sql(column)} AS here FROM {name}), "
+        f"p AS (SELECT *, lag(v) {window} AS prev, lag(here) {window} AS prev_here FROM f), "
+        f"b AS (SELECT *, sum(CAST(v IS DISTINCT FROM prev AS INTEGER)) {window} AS block "
+        f"FROM p), "
+        f"k AS (SELECT s, block, any_value(v) AS v, bool_or(NOT here) AS blank FROM b "
+        f"GROUP BY s, block) "
+        f"SELECT count(*), count(DISTINCT (s, v)), avg(CAST(blank AS DOUBLE)), "
+        f"(SELECT count(*) FROM b WHERE here AND NOT prev_here AND v = prev) FROM k"
+    ).fetchone()
+    if row is None or not row[0]:
+        return False
+    blocks, values, with_blanks, repeated_after_blank = row
+    return blocks == values and repeated_after_blank == 0 and with_blanks >= BLANK_GROUP_FOLLOWED
+
+
+def _group_examples(
+    connection: duckdb.DuckDBPyConnection,
+    table: str,
+    columns: list[str],
+    key: str,
+    sensitive: set[str],
+) -> list[dict[str, str | None]]:
+    """The first filled row followed by a blank one in the same source, and the rows after it."""
+    name = _quote(table)
+    start = connection.execute(
+        f"SELECT min(r) FROM (SELECT rowid AS r, {key} AS here, "  # noqa: S608
+        f"lead({key}) OVER (ORDER BY rowid) AS next, {SOURCE_COLUMN} AS s, "
+        f"lead({SOURCE_COLUMN}) OVER (ORDER BY rowid) AS next_s FROM {name}) "
+        "WHERE here AND NOT next AND s = next_s"
+    ).fetchone()
+    if start is None or start[0] is None:
+        return []
+    selected = ", ".join([SOURCE_COLUMN, ROW_COLUMN, *(_quote(c) for c in columns)])
+    rows = connection.execute(
+        f"SELECT {selected} FROM {name} WHERE rowid >= ? ORDER BY rowid "  # noqa: S608
+        f"LIMIT {BLANK_GROUP_EXAMPLES}",
+        [start[0]],
+    ).fetchall()
+    examples: list[dict[str, str | None]] = []
+    for source, row_number, *values in rows:
+        if source != rows[0][0]:
+            break
+        example: dict[str, str | None] = {ROW_COLUMN: row_number}
+        for column, value in zip(columns, values, strict=True):
+            if value is not None and str(value).strip():
+                example[column] = (
+                    SENSITIVE_MARK if column in sensitive else str(value)[:SAMPLE_CHARS]
+                )
+        examples.append(example)
+    return examples
 
 
 def _rare_shapes(
     connection: duckdb.DuckDBPyConnection, table: str, columns: list[str], sensitive: set[str]
 ) -> list[RowShape]:
-    """Rare sets of filled columns, sparser than the common one, with a few example rows."""
+    """Rare sets of filled columns, sparser than the common one, with a few example rows. A
+    frequent sparse set is kept only when it looks like subtotals."""
     if not columns:
         return []
     filled = [f"({_quote(c)} IS NOT NULL AND trim({_quote(c)}) <> '')" for c in columns]
@@ -603,24 +743,34 @@ def _rare_shapes(
     if len(counts) < 2:
         return []
     total, common = sum(n for _, n in counts), sum(counts[0][0])
-    rare = [
+    sparse = [
         ([c for c, flag in zip(columns, flags, strict=True) if flag], flags, n)
         for flags, n in counts[1:]
-        if n / total < RARE_SHAPE_SHARE and sum(flags) < common
+        if sum(flags) < common
     ]
-    every = [names for names, _, _ in rare]
-    shapes: list[RowShape] = []
-    for names, flags, n in rare[:MAX_RARE_SHAPES]:
+    rare_names = [names for names, _, n in sparse if n / total < RARE_SHAPE_SHARE]
+
+    def sums_above(names: list[str], every: list[list[str]]) -> int:
         sums = connection.execute(sums_above_sql(_quote(table), columns, names, every)).fetchone()
-        shapes.append(
-            RowShape(
-                columns=names,
-                rows=n,
-                examples=_shape_examples(connection, table, columns, filled, flags, sensitive),
-                sums_above=int(sums[0]) if sums else 0,
-            )
+        return int(sums[0]) if sums else 0
+
+    def reported(names: list[str], n: int) -> bool:
+        if n / total < RARE_SHAPE_SHARE:
+            return True
+        counted = sums_above(names, [*rare_names, names])
+        return RowShape(columns=names, rows=n, sums_above=counted).looks_like_subtotals()
+
+    kept = [(names, flags, n) for names, flags, n in sparse if reported(names, n)]
+    every = [names for names, _, _ in kept]
+    return [
+        RowShape(
+            columns=names,
+            rows=n,
+            examples=_shape_examples(connection, table, columns, filled, flags, sensitive),
+            sums_above=sums_above(names, every),
         )
-    return shapes
+        for names, flags, n in kept[:MAX_RARE_SHAPES]
+    ]
 
 
 def _shape_examples(

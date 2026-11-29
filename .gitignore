@@ -2,6 +2,7 @@
 /train/
 /public_test/
 /private_test/
+/private_test_v2/
 
 # Secrets
 .env

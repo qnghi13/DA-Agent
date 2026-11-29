@@ -49,6 +49,26 @@ class RowShape(BaseModel):
     # the previous row of this shape in the same sheet: the mark of a subtotal.
     sums_above: int = 0
 
+    def looks_like_subtotals(self) -> bool:
+        """At least two rows, and at least SUBTOTAL_SHARE of them, equal the sum above."""
+        return self.sums_above >= 2 and self.sums_above >= SUBTOTAL_SHARE * self.rows
+
+
+# A row shape counts as subtotals when at least this share of its rows, and at least two, equal
+# the sum of the rows above them.
+SUBTOTAL_SHARE = 0.5
+
+
+class BlankGroup(BaseModel):
+    """Columns blank together on many rows and filled on each source's first row: values written
+    once per group, such as a student's id on the first of their subject rows. A fill_down hint
+    for the spec model, which decides (ADR 0055)."""
+
+    columns: list[str]
+    blank_rows: int
+    # Consecutive rows from the first that is filled and followed by a blank one; filled cells only.
+    examples: list[dict[str, str | None]] = Field(default_factory=list)
+
 
 class TableReport(BaseModel):
     name: str
@@ -57,6 +77,7 @@ class TableReport(BaseModel):
     truncated: bool = False
     columns: list[ColumnReport]
     rare_shapes: list[RowShape] = Field(default_factory=list)
+    blank_groups: list[BlankGroup] = Field(default_factory=list)
     # Set when a layout made the table: the share of its sheets' filled cells it accounted for.
     coverage: float | None = None
 
