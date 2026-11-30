@@ -49,6 +49,11 @@ class Column:
     # Values that could not be read at load time. They are empty in the table and listed in
     # _quarantine by source row.
     unparsed: int = 0
+    # Distinct values in the clean table, from the build profile (ADR 0034), when known.
+    distinct: int | None = None
+    # Values far more frequent than the rest, with their rows: often placeholders such as a
+    # walk-in customer (docs/design/2026-11-30-schema-facts-and-guards.md).
+    frequent: tuple[tuple[str, int], ...] = ()
 
 
 @dataclass(frozen=True)

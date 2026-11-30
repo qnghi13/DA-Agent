@@ -105,6 +105,7 @@ def agent_prompt_samples() -> list[str]:
         planning.plan_system_prompt([], True, analysis=True),
         prompts.build_system_prompt([], schema_given=True, analysis=True),
         prompts.build_system_prompt([], schema_given=True, status_groups=True),
+        prompts.build_system_prompt([], schema_given=True, column_facts=True),
         *(analysis.analysis_directive(kind) for kind in analysis.ANALYZE_KINDS),
     ]
     return [sample for sample in samples if sample is not None]

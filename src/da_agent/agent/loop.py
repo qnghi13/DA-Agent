@@ -29,6 +29,7 @@ from da_agent.agent.tools import (
     SUBMIT_ANSWER,
     Dataset,
     execute_tool,
+    has_column_facts,
     has_status_groups,
     tool_specs,
 )
@@ -111,7 +112,11 @@ def _loop(
     messages = [
         Message(
             role="system",
-            content=build_system_prompt(documents, status_groups=has_status_groups(dataset)),
+            content=build_system_prompt(
+                documents,
+                status_groups=has_status_groups(dataset),
+                column_facts=has_column_facts(dataset),
+            ),
         ),
         Message(role="user", content=build_user_prompt(question, as_of)),
     ]

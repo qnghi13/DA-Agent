@@ -58,6 +58,26 @@ def _groups(table: TableBuild) -> dict[str, dict[str, list[str]]]:
     return found
 
 
+# A listed value is frequent when it has at least FREQUENT_RATIO times the rows of the fifth most
+# frequent value and at least FREQUENT_SHARE of the table, in a text column with more values than
+# the build lists. Walk-in customers ("Khách lẻ", or "kl" and "lẻ" beside it, "vãng lai") reach
+# 19.7 to 126 times the fifth value on the dev shops and public test v2; real common values such
+# as a unit ("gói", about 7 times) or the first purchase order (8 to 10 times) stay below.
+FREQUENT_RATIO, FREQUENT_SHARE, FREQUENT_COMPARED = 15, 0.05, 5
+
+
+def _frequent(column: ColumnBuild, rows: int) -> tuple[tuple[str, int], ...]:
+    top = column.top_values
+    if column.type != "text" or column.values or len(top) < FREQUENT_COMPARED:
+        return ()
+    base = top[FREQUENT_COMPARED - 1].rows
+    return tuple(
+        (value.value, value.rows)
+        for value in top
+        if value.rows >= FREQUENT_RATIO * base and value.rows >= FREQUENT_SHARE * rows
+    )
+
+
 def _range(column: ColumnBuild) -> tuple[str, str] | None:
     if column.min_value is None or column.max_value is None:
         return None
@@ -90,6 +110,8 @@ class SandboxDataset:
                         tuple(c.values),
                         _range(c),
                         max(c.non_blank - c.parsed, 0),
+                        c.distinct,
+                        _frequent(c, table.rows),
                     )
                     for c in table.columns
                 ],

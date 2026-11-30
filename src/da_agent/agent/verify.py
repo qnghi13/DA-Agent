@@ -27,6 +27,7 @@ from sqlglot.errors import ParseError
 
 from da_agent.agent.analysis import ANALYZE
 from da_agent.agent.answer import AgentAnswer, QueryRecord
+from da_agent.agent.rules import normalize
 from da_agent.llm.types import Message
 
 RUN_SQL = "run_sql"
@@ -393,11 +394,28 @@ def _show(value: float) -> str:
 @dataclass(frozen=True)
 class Problem:
     """One failed check. kind is a fixed word, safe to count in traces and dashboards: "evidence",
-    "tracing", "inputs", "period", and, from data_checks in the graph, "fanout" and "unreadable".
+    "tracing", "inputs", "period", "kind", and, in the graph, "timestamp", "fanout", and
+    "unreadable".
     message is for the model and may quote the user's data."""
 
     kind: str
     message: str
+
+
+def kind_problems(answer: AgentAnswer, question: str) -> list[Problem]:
+    """A number answer to a question that asks for a percentage. The value may be a percentage
+    the model typed as a number, or a count the question also asks for, so the model decides
+    and the graph asks only once (docs/design/2026-11-30-schema-facts-and-guards.md)."""
+    plain = normalize(question)
+    if answer.kind != "number" or not ("%" in plain or "phan tram" in plain):
+        return []
+    return [
+        Problem(
+            "kind",
+            "the question asks for a percentage; if the value is one, submit it again with kind "
+            "'percent' and the value in percent points (12.4 for 12.4%)",
+        )
+    ]
 
 
 def check_answer(

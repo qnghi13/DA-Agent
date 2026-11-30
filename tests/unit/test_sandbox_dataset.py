@@ -4,8 +4,8 @@ import datetime as dt
 
 import pytest
 
-from da_agent.agent.tools import describe_tables
-from da_agent.ingestion.build import BuildReport, ColumnBuild, TableBuild
+from da_agent.agent.tools import describe_tables, has_column_facts
+from da_agent.ingestion.build import BuildReport, ColumnBuild, TableBuild, ValueCount
 from da_agent.runner.runner import DateSpan, SqlResult, SqlRun, StatsResult, StatsRun
 from da_agent.storage.sandbox_dataset import SandboxDataset
 from da_agent.storage.sqlite_dataset import QueryError
@@ -278,3 +278,114 @@ def test_describe_shows_blank_cells_of_a_status_as_blank() -> None:
     [described] = describe_tables(dataset)
 
     assert described["groups"]["note_group"]["completed"] == ["(blank)"]
+
+
+def _profiled(columns: list[ColumnBuild], rows: int) -> list[dict]:
+    report = BuildReport(
+        tables=[TableBuild(name="sales", source="ban", rows=rows, columns=columns)]
+    )
+    return describe_tables(SandboxDataset(FakeRunner(SqlResult(status="ok")), "shop_1", report))
+
+
+def test_describe_marks_unique_and_repeating_columns() -> None:
+    """An order id that repeats on order lines is counted with COUNT(DISTINCT) (design
+    2026-11-30)."""
+    [described] = _profiled(
+        [
+            ColumnBuild(name="order_id", source="Mã đơn", type="text", distinct=40),
+            ColumnBuild(name="line_id", source="Mã dòng", type="text", distinct=100),
+        ],
+        rows=100,
+    )
+
+    assert "order_id:VARCHAR 40 distinct" in described["columns"]
+    assert "line_id:VARCHAR unique" in described["columns"]
+
+
+def test_a_listed_column_gets_no_count() -> None:
+    status = ColumnBuild(name="status", source="TT", type="text", values=["done", "x"], distinct=2)
+    [described] = _profiled([status], rows=100)
+
+    assert described["columns"] == "status:VARCHAR (source TT)"
+
+
+def _top(*pairs: tuple[str, int]) -> list[ValueCount]:
+    return [ValueCount(value=v, rows=n) for v, n in pairs]
+
+
+def test_describe_lists_a_placeholder_as_frequent() -> None:
+    """A walk-in customer on 40% of rows, as in eight dev shops (design 2026-11-30)."""
+    customer = ColumnBuild(
+        name="customer_name", source="Khách", type="text", distinct=300,
+        top_values=_top(("Khách lẻ", 22673), ("An", 200), ("Bình", 190), ("Chi", 185), ("Do", 179)),
+    )  # fmt: skip
+    [described] = _profiled([customer], rows=56501)
+
+    assert described["frequent"] == {"customer_name": [["Khách lẻ", 22673]]}
+
+
+def test_a_placeholder_written_three_ways_lists_each_way() -> None:
+    """biz_117 writes walk-in customers as "Khách lẻ", "kl", and "lẻ"."""
+    customer = ColumnBuild(
+        name="TenKH", source="TenKH", type="text", distinct=500,
+        top_values=_top(("Khách lẻ", 6832), ("kl", 3326), ("lẻ", 3110), ("An", 170), ("Do", 158)),
+    )  # fmt: skip
+    [described] = _profiled([customer], rows=33332)
+
+    assert described["frequent"] == {"TenKH": [["Khách lẻ", 6832], ["kl", 3326], ["lẻ", 3110]]}
+
+
+@pytest.mark.parametrize(
+    ("top", "rows"),
+    [
+        # A unit most products are sold in: about 7 times the fifth value (dev shops).
+        ((("gói", 18869), ("chai", 9000), ("hộp", 5000), ("lon", 3000), ("cây", 2762)), 56501),
+        # The first purchase order with many lines: 10 times the fifth value.
+        ((("PN00001", 60), ("PN00002", 8), ("PN00003", 7), ("PN00004", 6), ("PN00005", 6)), 1134),
+        # Under 5% of the rows.
+        ((("A", 40), ("B", 2), ("C", 2), ("D", 1), ("E", 1)), 1000),
+        # Fewer than five values listed: nothing to compare with.
+        ((("A", 500), ("B", 2)), 1000),
+    ],
+)
+def test_a_common_real_value_is_not_frequent(top: tuple[tuple[str, int], ...], rows: int) -> None:
+    column = ColumnBuild(name="code", source="Mã", type="text", distinct=300, top_values=_top(*top))
+    [described] = _profiled([column], rows=rows)
+
+    assert "frequent" not in described
+
+
+def test_a_column_with_few_values_is_never_frequent() -> None:
+    status = ColumnBuild(
+        name="status", source="TT", type="text", values=["Xong", "Huỷ"], distinct=2,
+        top_values=[ValueCount(value="Xong", rows=990), ValueCount(value="Huỷ", rows=10)],
+    )  # fmt: skip
+    [described] = _profiled([status], rows=1000)
+
+    assert "frequent" not in described
+
+
+def test_a_report_without_profile_describes_as_before() -> None:
+    """Datasets built before the column profile (ADR 0034) send the same schema text."""
+    dataset = SandboxDataset(FakeRunner(SqlResult(status="ok")), "shop_1", REPORT)
+
+    [described] = describe_tables(dataset)
+
+    assert described["columns"] == (
+        "order_id:VARCHAR (source Mã), status:VARCHAR, total:BIGINT (source Tổng), "
+        "day:DATE 2025-01-01..2026-06-28 (source Ngày)"
+    )
+    assert "frequent" not in described
+    assert not has_column_facts(dataset)
+
+
+def test_a_profiled_dataset_has_column_facts() -> None:
+    report = BuildReport(
+        tables=[
+            TableBuild(
+                name="sales", source="ban", rows=10,
+                columns=[ColumnBuild(name="order_id", source="Mã", type="text", distinct=4)],
+            )
+        ]
+    )  # fmt: skip
+    assert has_column_facts(SandboxDataset(FakeRunner(SqlResult(status="ok")), "s", report))

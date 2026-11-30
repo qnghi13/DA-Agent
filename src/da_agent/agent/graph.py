@@ -54,11 +54,13 @@ from da_agent.agent.prompts import (
 )
 from da_agent.agent.rules import RuleIndex
 from da_agent.agent.stop import RunStopped, StopToken
+from da_agent.agent.timestamp_bounds import day_dropping_bounds
 from da_agent.agent.tools import (
     SUBMIT_ANSWER,
     Dataset,
     describe_tables,
     execute_tool,
+    has_column_facts,
     has_status_groups,
     tool_specs,
 )
@@ -68,6 +70,7 @@ from da_agent.agent.verify import (
     answer_problems,
     date_ranges,
     evidence_queries,
+    kind_problems,
     query_records,
 )
 from da_agent.llm.client import LLMClient
@@ -233,6 +236,7 @@ def _first_messages(state: AgentState, context: AgentContext) -> list[Message]:
     system = build_system_prompt(
         context.documents, schema_given=True, analysis=context.analysis,
         status_groups=has_status_groups(context.dataset),
+        column_facts=has_column_facts(context.dataset),
     )  # fmt: skip
     return [
         Message(role="system", content=system),
@@ -403,6 +407,23 @@ def _repeat(call: ToolCall) -> tuple[str, ToolStep]:
     return json.dumps({"error": REPEAT_NOTICE}), step
 
 
+def _guard_problems(
+    answer: AgentAnswer, messages: list[Message], state: AgentState, context: AgentContext
+) -> list[Problem]:
+    """Free checks the model may overrule, so each sends an answer back at most once per run
+    (docs/design/2026-11-30-schema-facts-and-guards.md)."""
+    asked = set(state.get("verify_log", []))
+    found = [] if "kind" in asked else kind_problems(answer, state["question"])
+    if "timestamp" not in asked:
+        bounds = [
+            message
+            for sql in evidence_queries(answer, messages)
+            for message in day_dropping_bounds(sql, context.dataset)
+        ]
+        found += [Problem("timestamp", message) for message in dict.fromkeys(bounds)]
+    return found
+
+
 def verify_node(state: AgentState, runtime: Runtime[AgentContext]) -> dict[str, Any]:
     limits = runtime.context.limits
     answer = AgentAnswer(**(state.get("proposed") or {}))
@@ -412,6 +433,13 @@ def verify_node(state: AgentState, runtime: Runtime[AgentContext]) -> dict[str, 
     )
     context = runtime.context
     found = answer_problems(answer, messages, queries_ok, context.ranges, context.dialect)
+    can_repair = (
+        state.get("repairs", 0) < limits.max_repairs
+        and limits.max_iterations - state.get("iterations", 0) >= 2
+    )
+    if not found and answer.kind != "unanswerable" and can_repair:
+        # The model may overrule a guard, which it cannot do once no repair is left.
+        found = _guard_problems(answer, messages, state, context)
     span = trace.get_current_span()
     if not found and answer.kind != "unanswerable":
         # Probes run read-only queries in the sandbox, so they come after the free checks.

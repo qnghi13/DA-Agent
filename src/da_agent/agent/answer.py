@@ -1,5 +1,6 @@
 """The agent's structured output. Eval adapters convert it, and the core knows no contest format."""
 
+import datetime as dt
 import json
 import math
 import re
@@ -117,6 +118,28 @@ VALIDATORS = {
 }
 
 
+ISO_DAY = re.compile(r"(\d{4})-(\d{2})-(\d{2})")
+ISO_MONTH = re.compile(r"(\d{4})-(\d{2})")
+MONTH_YEAR = re.compile(r"(\d{1,2})/(\d{4})")
+
+
+def as_date(text: str) -> str | None:
+    """The ISO date or month a text answer spells, or None. A day such as 1/2/2025 stays text:
+    whether the day or the month comes first is not known
+    (docs/design/2026-11-30-schema-facts-and-guards.md)."""
+    text = text.strip()
+    if match := ISO_DAY.fullmatch(text):
+        try:
+            return dt.date(*map(int, match.groups())).isoformat()
+        except ValueError:
+            return None
+    if match := ISO_MONTH.fullmatch(text) or MONTH_YEAR.fullmatch(text):
+        first, second = map(int, match.groups())
+        year, month = (first, second) if match.re is ISO_MONTH else (second, first)
+        return f"{year:04d}-{month:02d}" if 1 <= month <= 12 else None
+    return None
+
+
 def parse_answer(arguments: dict[str, Any]) -> AgentAnswer:
     """Validate submit_answer arguments, or raise InvalidAnswerError."""
     kind = arguments.get("kind")
@@ -139,6 +162,8 @@ def parse_answer(arguments: dict[str, Any]) -> AgentAnswer:
     is_valid, expected = VALIDATORS[kind]
     if not is_valid(value):
         raise InvalidAnswerError(f"for kind {kind!r}, value_json must be {expected}")
+    if kind == "text" and (day := as_date(value)) is not None:
+        return AgentAnswer(kind="date", value=day, reason=reason)
     return AgentAnswer(kind=kind, value=value, reason=reason)
 
 

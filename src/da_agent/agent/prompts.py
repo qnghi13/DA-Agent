@@ -88,6 +88,18 @@ completed, in_progress, cancelled, returned, other. Filter states on the group c
 status_group = 'cancelled', instead of listing values, and let the documents decide which groups \
 count."""
 
+# Added only for datasets whose schema shows column facts from a build profile
+# (docs/design/2026-11-30-schema-facts-and-guards.md), so the prompt of every other run stays the
+# same bytes.
+COLUMN_FACTS_GUIDE = """\
+Column facts are computed from the data. "unique" marks a column with a different value on every \
+row; "N distinct" marks one whose values repeat across rows, such as an order id on order lines: \
+count those with COUNT(DISTINCT column), also when counting only some rows, such as \
+COUNT(DISTINCT CASE WHEN ... THEN order_id END). "frequent" lists a value far more common than \
+any other in its column; it may stand for no particular entity, such as a walk-in or unknown \
+customer, so check the documents before ranking or counting it; when they say nothing about it, \
+treat it as a real value."""
+
 DESCRIBE_FIRST = "Call describe_dataset first, then use run_sql to compute the answer."
 SCHEMA_GIVEN = (
     "The dataset tables are listed with the question, so start with run_sql; call "
@@ -101,16 +113,21 @@ def build_system_prompt(
     schema_given: bool = False,
     analysis: bool = False,
     status_groups: bool = False,
+    column_facts: bool = False,
 ) -> str:
     """schema_given: the user prompt already lists the tables, so describing them wastes a turn.
     analysis: analyze is offered, so the prompt says when to use it (ADR 0051).
-    status_groups: a table of the dataset has status groups, so the prompt says to use them."""
+    status_groups: a table of the dataset has status groups, so the prompt says to use them.
+    column_facts: the schema shows distinct counts or frequent values, so the prompt says how to
+    read them."""
     first_step = SCHEMA_GIVEN if schema_given else DESCRIBE_FIRST
     parts = [SYSTEM_PROMPT.replace("{first_step}", first_step)]
     if analysis:
         parts.append(ANALYSIS_GUIDE)
     if status_groups:
         parts.append(STATUS_GROUPS_GUIDE)
+    if column_facts:
+        parts.append(COLUMN_FACTS_GUIDE)
     if any(document.on_demand for document in documents):
         parts.append(ON_DEMAND_GUIDE)
     parts.extend(render_document(document) for document in documents)

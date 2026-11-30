@@ -17,7 +17,7 @@ from da_agent.agent.analysis import ANALYSIS_GUIDE, CHANGE_DIRECTIVE, analysis_d
 from da_agent.agent.checkpoints import checkpoint_version
 from da_agent.agent.graph import run_graph
 from da_agent.agent.loop_types import AgentLimits, Document
-from da_agent.agent.prompts import STATUS_GROUPS_GUIDE
+from da_agent.agent.prompts import COLUMN_FACTS_GUIDE, STATUS_GROUPS_GUIDE
 from da_agent.llm.client import CostLedger, LLMClient, ModelPrice, Route, RunBudget
 from da_agent.llm.types import (
     InvalidToolCallError,
@@ -121,6 +121,7 @@ def run(
     agent_version: str | None = None,
     analysis: bool = False,
     analysis_kind: str | None = None,
+    question: str = "Total revenue?",
     **limits: Any,
 ):
     adapter = adapter or ScriptedAdapter(script)
@@ -128,7 +129,7 @@ def run(
         [Route(adapter, "m")], CostLedger(), sleep=lambda _: None, max_retries=0
     )
     result = run_graph(
-        "Total revenue?",
+        question,
         as_of="2026-06-28",
         dataset=dataset,
         documents=[Document("rules", "Revenue excludes cancelled orders.")],
@@ -1356,5 +1357,104 @@ def test_a_checkpoint_without_plan_analysis_resumes(stats_dataset: StatsDataset)
 
     # The run was saved by a worker without analysis; one with it continues the same thread.
     result, _ = run(stats_dataset, [], adapter=adapter, checkpointer=saver, analysis=True)
+
+    assert result.stop_reason == "answered"
+
+
+class ProfiledDataset(SqliteDataset):
+    """The dataset fixture's tables, with column facts from a build profile (design 2026-11-30)."""
+
+    def describe(self) -> list[TableInfo]:
+        first, *rest = super().describe()
+        columns = [replace(first.columns[0], frequent=(("Khách lẻ", 3),)), *first.columns[1:]]
+        return [replace(first, columns=columns), *rest]
+
+
+def test_a_dataset_with_column_facts_gets_the_facts_guide(
+    dataset: SqliteDataset, tmp_path: Path
+) -> None:
+    """Only datasets with facts see the extra guide, so other runs send the same bytes."""
+    _, plain = run(dataset, [plan(), sql(), submit("number", 350)])
+    _, profiled = run(
+        ProfiledDataset(tmp_path / "shop.sqlite"), [plan(), sql(), submit("number", 350)]
+    )
+
+    answer_plain, answer_profiled = (
+        system_text(plain.requests[1]),
+        system_text(profiled.requests[1]),
+    )
+    assert COLUMN_FACTS_GUIDE in answer_profiled and COLUMN_FACTS_GUIDE not in answer_plain
+    assert answer_profiled.replace(COLUMN_FACTS_GUIDE + "\n\n", "") == answer_plain
+
+
+@pytest.fixture
+def payments(tmp_path: Path) -> SqliteDataset:
+    path = tmp_path / "payments.sqlite"
+    connection = sqlite3.connect(path)
+    connection.executescript(
+        "CREATE TABLE payments (paid_at TIMESTAMP, amount INTEGER);"
+        "INSERT INTO payments VALUES ('2026-08-13 09:00:00', 5), ('2026-08-14 15:30:00', 20);"
+    )
+    connection.commit()
+    connection.close()
+    return SqliteDataset(path)
+
+
+DAY_DROPPING_SQL = "SELECT SUM(amount) AS t FROM payments WHERE paid_at <= '2026-08-14'"
+
+
+def test_a_day_dropping_bound_is_sent_back_once(payments: SqliteDataset) -> None:
+    """The agent may keep its query: the second answer passes (design 2026-11-30)."""
+    script = [plan(), sql(DAY_DROPPING_SQL), submit("number", 5), submit("number", 5)]
+
+    result, adapter = run(payments, script)
+
+    assert result.verify_log == ["timestamp", "passed"]
+    assert result.stop_reason == "answered" and result.answer is not None
+    assert "2026-08-15" in user_texts(adapter.requests[-1])[-1]
+
+
+def test_a_bound_that_keeps_the_day_passes(payments: SqliteDataset) -> None:
+    fixed = "SELECT SUM(amount) AS t FROM payments WHERE paid_at < '2026-08-15'"
+
+    result, _ = run(payments, [plan(), sql(fixed), submit("number", 25)])
+
+    assert result.verify_log == ["passed"]
+
+
+def test_a_number_answer_to_a_percent_question_is_sent_back_once(dataset: SqliteDataset) -> None:
+    script = [plan(), sql(), submit("number", 350), submit("number", 350)]
+
+    result, _ = run(dataset, script, question="Doanh thu tăng bao nhiêu %?")
+
+    assert result.verify_log == ["kind", "passed"]
+    assert result.stop_reason == "answered"
+
+
+def test_a_percent_answer_to_a_percent_question_passes(dataset: SqliteDataset) -> None:
+    script = [plan(), sql(), submit("percent", 350)]
+
+    result, _ = run(dataset, script, question="Doanh thu tăng bao nhiêu phần trăm?")
+
+    assert result.verify_log == ["passed"]
+
+
+@pytest.mark.parametrize("limits", [{"max_repairs": 0}, {"max_iterations": 2}])
+def test_a_guard_never_withholds_an_answer_it_cannot_send_back(
+    dataset: SqliteDataset, limits: dict[str, int]
+) -> None:
+    """With no repair or turn left, the model cannot overrule a guard, so it does not fire."""
+    script = [plan(), sql(), submit("number", 350)]
+
+    result, _ = run(dataset, script, question="Doanh thu tăng bao nhiêu %?", **limits)
+
+    assert result.stop_reason == "answered"
+    assert result.verify_log == ["passed"]
+
+
+def test_a_timestamp_guard_never_withholds_an_answer_it_cannot_send_back(
+    payments: SqliteDataset,
+) -> None:
+    result, _ = run(payments, [plan(), sql(DAY_DROPPING_SQL), submit("number", 5)], max_repairs=0)
 
     assert result.stop_reason == "answered"

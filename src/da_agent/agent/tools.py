@@ -124,8 +124,11 @@ class Dataset(Protocol):
     def query(self, sql: str) -> QueryResult: ...
 
 
-def _describe_column(column: Column) -> str:
+def _describe_column(column: Column, rows: int) -> str:
     text = f"{column.name}:{column.type}"
+    if _shows_count(column) and column.distinct is not None:
+        # Whether values repeat across rows, such as an order id on order lines.
+        text += " unique" if column.distinct == rows else f" {column.distinct} distinct"
     if column.value_range is not None:
         text += f" {column.value_range[0]}..{column.value_range[1]}"
     if column.source and column.source != column.name:
@@ -140,14 +143,30 @@ def _describe_table(table: TableInfo) -> dict[str, Any]:
         described["row"] = table.description
     described |= {
         "rows": table.row_count,
-        "columns": ", ".join(_describe_column(column) for column in table.columns),
+        "columns": ", ".join(_describe_column(column, table.row_count) for column in table.columns),
     }
     values = {column.name: list(column.values) for column in table.columns if column.values}
     if values:
         described["values"] = values
+    frequent = {c.name: [list(pair) for pair in c.frequent] for c in table.columns if c.frequent}
+    if frequent:
+        described["frequent"] = frequent
     if table.groups:
         described["groups"] = table.groups
     return described
+
+
+def _shows_count(column: Column) -> bool:
+    return column.type == "VARCHAR" and not column.values and column.distinct is not None
+
+
+def has_column_facts(dataset: Dataset) -> bool:
+    """Whether describe_dataset shows distinct counts or frequent values, from a build profile."""
+    return any(
+        _shows_count(column) or bool(column.frequent)
+        for table in dataset.describe()
+        for column in table.columns
+    )
 
 
 def has_status_groups(dataset: Dataset) -> bool:
@@ -234,12 +253,13 @@ def _run_sql_on(dataset: Dataset, arguments: dict[str, Any]) -> tuple[str, ToolS
         "rows": result.rows,
         "truncated": result.truncated,
     }
-    # Imported here: value_hints reads SQL with data_checks, which imports this module.
+    # Imported here: both read SQL with modules that import this one.
+    from da_agent.agent.timestamp_bounds import day_dropping_bounds
     from da_agent.agent.value_hints import value_hints
 
-    hints = value_hints(sql, result.rows, dataset)
-    if hints:
-        payload["note"] = " ".join(hints)
+    notes = value_hints(sql, result.rows, dataset) + day_dropping_bounds(sql, dataset)
+    if notes:
+        payload["note"] = " ".join(notes)
     return json.dumps(payload, ensure_ascii=False, default=str), ToolStep(
         tool="run_sql", ok=True, sql=sql, row_count=len(result.rows)
     )
