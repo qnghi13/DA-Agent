@@ -268,6 +268,10 @@ reducers.
 the `clarify` node, not a tool. Not built: `profile_column` and `run_python`; free-form Python was
 tried and misused by the target model ([ADR 0051](adr/0051-fixed-analyses.md)).
 
+When a `run_sql` result looks empty and a text filter names a value its column does not hold,
+the result carries a `note` with the closest values of that column or of another text column
+of the table; code never rewrites the SQL ([ADR 0058](adr/0058-value-hints.md)).
+
 `analyze` runs a fixed analysis on one query's result:
 - **Kinds:** `explain_change`, `trend`, `forecast`, `correlation`, and `outliers`.
 - **Code, not the model, does the rest.** It reads every row, picks the method, and refuses what

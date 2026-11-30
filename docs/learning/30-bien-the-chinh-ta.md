@@ -77,3 +77,13 @@ trông có vẻ hữu ích chưa chắc là thứ đang làm agent sai. (ADR 005
   (`\xa0`): một shop có 18.453 mã đơn thành 16.563, nghĩa là gần 1.900 đơn từng bị tách đôi; một
   bảng lương có 680 mã nhân viên thành 300. Lỗi này lộ ra nhờ đo: bản đầu chọn cách viết phổ biến
   nhất làm chuẩn, mà đôi khi bản phổ biến nhất lại là bản có dấu cách thừa.
+
+## Tầng 2: gợi ý "có phải ý bạn là" (ADR 0058)
+
+- Khi `run_sql` ra kết quả rỗng và một bộ lọc text nêu một giá trị không có trong cột, code gửi kèm
+  vài giá trị gần nhất, kèm số dòng. Agent tự chọn; code không sửa SQL.
+- So khớp theo hai cách khác nhau: với `=`, so cả chuỗi (giống hệt sau khi bỏ dấu, chứa, rồi
+  Jaro-Winkler); với `LIKE`, literal chỉ là một mảnh nên chỉ tìm giá trị **chứa** mảnh đó. Dùng
+  Jaro-Winkler cho mảnh "da mi" từng gợi ý nhầm một tên khách hàng.
+- Đo trên 57 câu rỗng của lần chạy +67 ($0): 38 câu có gợi ý, 24 chỉ đúng giá trị cần tìm, 14
+  báo đúng là không có giá trị gần, không gợi ý nào sai.

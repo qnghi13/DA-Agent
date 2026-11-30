@@ -229,7 +229,17 @@ def _run_sql_on(dataset: Dataset, arguments: dict[str, Any]) -> tuple[str, ToolS
         result = dataset.query(sql)
     except QueryError as error:
         return _error("run_sql", error.kind, str(error), sql=sql)
-    payload = {"columns": result.columns, "rows": result.rows, "truncated": result.truncated}
+    payload: dict[str, Any] = {
+        "columns": result.columns,
+        "rows": result.rows,
+        "truncated": result.truncated,
+    }
+    # Imported here: value_hints reads SQL with data_checks, which imports this module.
+    from da_agent.agent.value_hints import value_hints
+
+    hints = value_hints(sql, result.rows, dataset)
+    if hints:
+        payload["note"] = " ".join(hints)
     return json.dumps(payload, ensure_ascii=False, default=str), ToolStep(
         tool="run_sql", ok=True, sql=sql, row_count=len(result.rows)
     )

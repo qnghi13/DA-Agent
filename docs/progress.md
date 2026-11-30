@@ -1,6 +1,6 @@
 # Progress
 
-Loaded into every session; keep it under 60 lines and replace stale content. **Last updated:** 2026-11-29 (status groups)
+Loaded into every session; keep it under 60 lines and replace stale content. **Last updated:** 2026-11-30 (value hints)
 **Phase:** product, deeper analysis for non-technical users, in order B -> C -> D (user,
 2026-11-26): B fixed analyses (done), C insight cards, D multi-step deep analysis. The Zalo
 challenge ended 2026-11-25: its limits no longer apply; its data stays private.
@@ -15,7 +15,9 @@ challenge ended 2026-11-25: its limits no longer apply; its data stays private.
   spaces, tone placement, unaccented names; no fuzzy. $0 checks: 24/24 dev rebuilt
   (`eval/reports/rebuild-spellings`), 89,570 cells, no row count change; the +67 run's SQL
   rerun: 4 wrong -> right, 0 right changed; v2 padded ids merged (orders 18,453 -> 16,563,
-  staff 680 -> 300). No eval run (user). Next: "did you mean" hint.
+  staff 680 -> 300). No eval run (user). Layer 2, value hints (ADR 0058), on `main`:
+  an empty `run_sql` with a missing text value gets the closest values; on
+  the +67 run's 57 empty queries ($0): 38 hinted, 24 name the needed value, 14 "none close", 0 wrong.
 - **Status groups** (ADR 0057, note 31, design + plan 2026-11-29), on `main`,
   a model step after the build labels transaction states, `<col>_group` column,
   agent guide only when groups exist. Dev 3 runs: 115/115 values, 24/24 columns, 0/82 false.
@@ -39,7 +41,7 @@ challenge ended 2026-11-25: its limits no longer apply; its data stays private.
    guessed (run 97d7bc1f; a UI guardrail); `\uXXXX` escapes in SQL text (2 runs in all reports).
 ## Baselines (Groq `gpt-oss-20b`, before 559f88a): `regression` +53 (93/40/17), holdout +44.
 ## Done
-- ADRs 0001–0057, notes 01–31. Scorer 3000/3000; splits in `eval/splits/splits.json`.
+- ADRs 0001–0058, notes 01–31. Scorer 3000/3000; splits in `eval/splits/splits.json`.
 - Agent, sandbox (escape tests pass), backend over HTTP, reports; RAG cut (note 05).
   `datasets-dev/`: 24/24 ok, parse 99.98%+, exclusion precision and recall 100%.
 ## Not verified
