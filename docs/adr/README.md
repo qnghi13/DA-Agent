@@ -63,3 +63,4 @@ decision, add a new ADR and mark the old one as superseded.
 | [0056](0056-spelling-merges.md) | Code merges spellings of one value in text columns, without a dictionary | Accepted |
 | [0057](0057-status-groups.md) | A model step after the build labels status values with fixed groups | Accepted |
 | [0058](0058-value-hints.md) | run_sql adds the closest values when a text filter matches nothing | Accepted |
+| [0059](0059-schema-facts-and-guards.md) | Column facts in the schema, and code guards for timestamp bounds and answer kinds | Accepted |

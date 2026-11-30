@@ -230,3 +230,73 @@ Public test v2, the eight new shops (not used for the design; labels written bef
 Run 3 lost a shop to two empty replies in a row. Runs 5 and 6 labelled "bom hàng" (a customer
 refusing a cash-on-delivery parcel) `returned` instead of `cancelled`. Run 7 left one note
 column's blank cells unlabelled. Dev after the blank change: 115 / 115 in three runs ($0.0169).
+
+## Data fixes from the miss audit, on `regression` (2026-11-30)
+
+One run of `regression` after spelling merges (ADR 0056), status groups (ADR 0057), and value
+hints (ADR 0058), on the dev shops rebuilt from saved specs with groups ($0 to prepare). Same
+settings as the +67 run of 2026-11-24 (graph agent, Groq `gpt-oss-20b`, 2 workers). Other
+changes merged since that run (fixed analyses off, layouts with no dev family flagged, fill-down
+hints for proposals only) do not change these datasets or prompts.
+
+| Run | Correct | Wrong | Abstained | Score | Calls | Cost |
+|---|---|---|---|---|---|---|
+| Before (2026-11-24) | 102 | 35 | 13 | +67 | 747 | $0.280 |
+| After | 108 | 32 | 10 | **+76** | 717 | $0.312 |
+
+- **One run each:** +9 is at the edge of run-to-run noise (about 10 points), so it is not a score
+  claim on its own. What supports it is where the changes landed.
+- **130 of 150 questions** filtered on a `_group` column.
+- **17 questions gained** (13 wrong to right, 4 abstained to right). Most are misses the audit
+  traced to these causes: product names written several ways, statuses meaning done or
+  cancelled written several ways, and values found through a hint.
+- **11 questions lost** (8 right to wrong, 3 right to abstained). Read one by one, none comes
+  from a wrong group or a wrong hint: two give the right number with the wrong answer type, one
+  wrote the right grouped query and submitted an unfiltered one, and the others are a different
+  formula, a different date bound, or a budget stop.
+
+## Schema facts and answer guards, $0 checks (2026-11-30)
+
+ADR 0059. The checks below need no model call. No agent run has been made with this change yet.
+
+**Miss audit of the +76 run** (42 not correct, by cause):
+
+| Cause | Questions |
+|---|---|
+| Multi-step balance as of a day (debt, stock, batch, purchase price) | 9 |
+| Question reading (a period, a typo, an unaccented name) | 7 |
+| Revenue convention (line totals, whole order out on any return) | 6 |
+| Units and conversion | 3 |
+| Shift ("ca sáng") | 3 |
+| Right value, wrong answer kind | 3 |
+| Answerable or not (a filter dropped, a column missed in another table) | 3 |
+| Grain: order lines counted as orders | 2 |
+| Walk-in customer ranked | 2 |
+| Submitted the result of another query | 2 |
+| Timestamp bound that drops a day | 1 confirmed, 3 with the replay below |
+
+The revenue cases do not match any status filter, including all four status filters tested. The
+benchmark defines revenue its own way, so this is a convention, not a misread. It belongs to saved
+metric definitions (ADR 0036), not to core code.
+
+**Frequent values** in `describe_dataset`:
+
+| Set | Flagged | Expected | Other columns flagged |
+|---|---|---|---|
+| Dev, 24 shops | 12 | 12 | 0 |
+| Public test v2, 8 shops | 2 | 2 | 0 |
+
+- **What was flagged:** walk-in customers, written one way in 8 dev shops and three ways in 4 dev
+  shops and both v2 shops.
+- **Rule chosen on both sets:** the first rule (10 times the second value) found 8 of 12 dev shops
+  and 0 of 2 v2 shops.
+
+**Schema size:** +6% on dev, +5% on v2, plus the guide.
+
+**Replay of the +76 run:**
+
+| Guard | Flagged | Not-correct questions among them | Correct answers touched |
+|---|---|---|---|
+| Timestamp note | 13 of 385 saved queries, in 3 questions | 3 of 3 | 0 |
+| Number to a percent question | 1 | 1 of 1 | 0 |
+| Text shaped as a date | 2 | 2 of 2 | 0 |

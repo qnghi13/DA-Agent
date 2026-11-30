@@ -40,3 +40,4 @@ Mỗi cột mốc có một ghi chú tiếng Việt, theo khung sau:
 | [29. Tầng layout](29-tang-layout.md) | Đọc bố cục sheet: code tìm vùng và vai trò dòng, model chọn phép biến đổi cố định, coverage chưa đủ nên kiểm tra hình dạng, đo bằng target viết tay và trần |
 | [30. Biến thể chính tả](30-bien-the-chinh-ta.md) | Phân tích lỗi trước khi thêm ngữ cảnh, vì sao không fuzzy, key collision, dấu thanh trong Unicode, ba tầng quyết định, đối chứng cùng phiên bản |
 | [31. Nhóm trạng thái](31-nhom-trang-thai.md) | Đưa quyết định lặp lại lên bước chuẩn bị dữ liệu, bộ nhãn cố định, bước nhỏ riêng, giữ nguyên prompt các run khác, nhãn tay viết trước |
+| [32. Sự kiện về cột và chốt chặn](32-su-kien-cot-va-chot-chan.md) | Cho agent thấy con số dữ liệu đã có, quy tắc giá trị giữ chỗ phải thử trên dữ liệu chưa thấy, nhắc thay vì sửa SQL, chốt chặn chỉ trả về một lần |
