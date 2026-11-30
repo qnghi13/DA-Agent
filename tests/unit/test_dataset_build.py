@@ -264,6 +264,60 @@ def test_typed_columns_keep_their_text_out_of_spelling_merges(tmp_path: Path, ou
     assert rows(out, "SELECT count(*) FROM t WHERE d = DATE '2025-02-01'") == [(2,)]
 
 
+STATUS_CSV = "order,state\nD1,Đã giao\nD2,Huỷ\nD3,\nD4,Mới\nD5,Mới\nD6,Thành công\n"
+STATE_GROUPS = {"Đã giao": "completed", "Thành công": "completed", "Huỷ": "cancelled"}
+
+
+def test_a_status_column_gets_a_group_column(tmp_path: Path, out: Path) -> None:
+    """Status groups (docs/design/2026-11-29-status-groups.md): a label per value, other for a
+    value the mapping does not know, and NULL for a blank cell."""
+    raw, report = raw_upload(tmp_path, {"t.csv": STATUS_CSV})
+    column = ColumnSpec(source="state", name="status", status_groups=STATE_GROUPS)
+
+    result = build(raw / RAW_DATABASE, one_table(column), report, out)
+
+    assert rows(out, 'SELECT "order", status, status_group FROM t ORDER BY _row') == [
+        ("D1", "Đã giao", "completed"),
+        ("D2", "Huỷ", "cancelled"),
+        ("D3", None, None),
+        ("D4", "Mới", "other"),
+        ("D5", "Mới", "other"),
+        ("D6", "Thành công", "completed"),
+    ]
+    names = [c.name for c in result.tables[0].columns]
+    assert names.index("status_group") == names.index("status") + 1
+    status = next(c for c in result.tables[0].columns if c.name == "status")
+    assert status.status_groups == STATE_GROUPS
+    assert [(v.value, v.rows) for v in status.unmapped] == [("Mới", 2)]
+    group = next(c for c in result.tables[0].columns if c.name == "status_group")
+    assert (group.type, group.source) == ("text", "state")
+    assert sorted(group.values) == ["cancelled", "completed", "other"]
+
+
+def test_blank_cells_take_the_label_given_to_blank(tmp_path: Path, out: Path) -> None:
+    raw, report = raw_upload(tmp_path, {"t.csv": STATUS_CSV})
+    groups = STATE_GROUPS | {"Mới": "in_progress", "": "completed"}
+    column = ColumnSpec(source="state", name="status", status_groups=groups)
+
+    result = build(raw / RAW_DATABASE, one_table(column), report, out)
+
+    assert rows(out, "SELECT status_group FROM t WHERE \"order\" = 'D3'") == [("completed",)]
+    status = next(c for c in result.tables[0].columns if c.name == "status")
+    assert status.unmapped == []
+
+
+def test_a_taken_group_name_gets_a_suffix(tmp_path: Path, out: Path) -> None:
+    raw, report = raw_upload(tmp_path, {"t.csv": "state,status_group\nHuỷ,x\nĐã giao,y\n"})
+    column = ColumnSpec(source="state", name="status", status_groups=STATE_GROUPS)
+
+    build(raw / RAW_DATABASE, one_table(column), report, out)
+
+    assert rows(out, "SELECT status_group, status_group_2 FROM t ORDER BY _row") == [
+        ("x", "cancelled"),
+        ("y", "completed"),
+    ]
+
+
 def test_sensitive_columns_are_hidden_whatever_the_spec_says(tmp_path: Path, out: Path) -> None:
     raw, report = raw_upload(tmp_path, {"t.csv": "Tên,CCCD,Ghi chú\nAn,001099012345,riêng\n"})
     spec = DatasetSpec(

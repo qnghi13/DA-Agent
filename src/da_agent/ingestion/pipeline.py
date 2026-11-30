@@ -14,6 +14,11 @@ from da_agent.ingestion.propose import ProposalResult, propose_spec
 from da_agent.ingestion.propose_layout import LayoutResult, propose_layout
 from da_agent.ingestion.report import IngestReport
 from da_agent.ingestion.spec import DatasetSpec, TableSpec, keep_source_names
+from da_agent.ingestion.status_groups import (
+    StatusGroupsResult,
+    propose_status_groups,
+    with_status_groups,
+)
 from da_agent.llm.client import LLMClient, RunBudget
 from da_agent.runner.runner import (
     BuildResult,
@@ -43,6 +48,8 @@ class PreparedDataset:
     # Tables whose exact repeats were removed because a key proved them double entries.
     deduplicated: list[str] = field(default_factory=list)
     layout: LayoutResult | None = None
+    # The status step after the build (docs/design/2026-11-29-status-groups.md), when it ran.
+    status_groups: StatusGroupsResult | None = None
 
 
 def _record_problems(
@@ -301,6 +308,14 @@ def _prepare(
         chosen = runner.build(BuildRun(ingest_id=ingest_id, spec=spec))
         builds.append((spec, chosen))
         status = "fallback"
+    grouped: StatusGroupsResult | None = None
+    if status != "fallback" and chosen.status == "ok":
+        made: list[BuildResult] = []
+        spec, chosen, grouped = _add_status_groups(
+            ingest_id, spec, chosen, runner, llm, documents=documents, run_id=run_id,
+            budget=budget, made=made,
+        )  # fmt: skip
+        builds.extend((spec, built) for built in made)
     for _, built in builds:
         if built is not chosen and built.output_dir is not None:
             shutil.rmtree(built.output_dir, ignore_errors=True)
@@ -314,7 +329,41 @@ def _prepare(
         spec=spec,
         dropped_rules=dropped,
         deduplicated=deduplicated,
+        status_groups=grouped,
     )
+
+
+def _has_status_groups(spec: DatasetSpec) -> bool:
+    return any(c.status_groups for t in spec.tables for c in t.columns)
+
+
+def _add_status_groups(
+    ingest_id: str,
+    spec: DatasetSpec,
+    chosen: BuildResult,
+    runner: SandboxRunner,
+    llm: LLMClient,
+    *,
+    documents: list[dict[str, str]],
+    run_id: str,
+    budget: RunBudget | None,
+    made: list[BuildResult],
+) -> tuple[DatasetSpec, BuildResult, StatusGroupsResult | None]:
+    """Label the status columns of a good build and build once more with the labels. Any failure
+    keeps the build as it was. A rebuild with labels appends to `made`, so the caller removes the
+    build it does not keep."""
+    if chosen.report is None or _has_status_groups(spec):
+        return spec, chosen, None
+    result = propose_status_groups(chosen.report, documents, llm, run_id=run_id, budget=budget)
+    if not result.groups:
+        return spec, chosen, result
+    grouped = with_status_groups(spec, result.groups, chosen.report)
+    rebuilt = runner.build(BuildRun(ingest_id=ingest_id, spec=grouped))
+    made.append(rebuilt)
+    if rebuilt.status == "ok" and rebuilt.report is not None:
+        return grouped, rebuilt, result
+    result.problems.append("the build with status groups failed; the build without them is kept")
+    return spec, chosen, result
 
 
 def rebuild_dataset(
@@ -323,19 +372,38 @@ def rebuild_dataset(
     spec: DatasetSpec,
     *,
     min_parse_rate: float = MIN_PARSE_RATE,
+    status_llm: LLMClient | None = None,
+    documents: list[dict[str, str]] | None = None,
+    run_id: str = "",
+    budget: RunBudget | None = None,
 ) -> PreparedDataset:
     """Ingest an upload and build it with an approved spec, without the model. Used when files
-    change under a spec the user already approved."""
+    change under a spec the user already approved. With `status_llm`, a spec without status
+    groups gets them (evals of saved specs); the Worker never passes it."""
     spec = keep_source_names(spec)
     ingested = runner.ingest(IngestRun(upload_id=upload_id, layout=spec.layout))
     if ingested.status != "ok" or ingested.report is None or ingested.output_dir is None:
         return PreparedDataset(status="ingest_failed", ingest=ingested)
     made: list[BuildResult] = []
     try:
-        return _rebuild(ingested, ingested.output_dir.name, runner, spec, min_parse_rate, made)
+        prepared = _rebuild(ingested, ingested.output_dir.name, runner, spec, min_parse_rate, made)
+        if status_llm is None or prepared.build is None or prepared.spec is None:
+            return prepared
+        if prepared.build.status != "ok":
+            return prepared
+        spec, built, grouped = _add_status_groups(
+            ingested.output_dir.name, prepared.spec, prepared.build, runner, status_llm,
+            documents=[*ingested.report.documents, *(documents or [])], run_id=run_id,
+            budget=budget, made=made,
+        )  # fmt: skip
     except BaseException:
         _remove_outputs(ingested, made)
         raise
+    for other in made:
+        if other is not built and other.output_dir is not None:
+            shutil.rmtree(other.output_dir, ignore_errors=True)
+    prepared.spec, prepared.build, prepared.status_groups = spec, built, grouped
+    return prepared
 
 
 def _rebuild(

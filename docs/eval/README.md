@@ -202,3 +202,31 @@ measurement; the standard eval reads no memory and is unchanged.
 
 The whole project, from the first baseline to the final runs, cost about $2.59 in model calls,
 plus $0.095 for the metric definitions check.
+
+## Status groups (2026-11-30)
+
+[ADR 0057](../adr/0057-status-groups.md): one model call after the build labels the values of
+transaction status columns. Scored on the 24 dev shops against hand labels written before any
+run (`eval/ingestion/status_labels.py`; the labels hold cell values and are not committed).
+
+| Run | Values right | Status columns found | Other columns grouped | Calls | Cost |
+|---|---|---|---|---|---|
+| `gpt-oss-20b`, run 1 | 115 / 115 | 24 / 24 | 0 / 82 | 24 | $0.0038 |
+| run 2 | 115 / 115 | 24 / 24 | 0 / 82 | 24 | $0.0038 |
+| run 3 | 115 / 115 | 24 / 24 | 0 / 82 | 24 | $0.0038 |
+
+Every column got the same mapping in all three runs. The label definitions were written knowing
+these shops, so this is a ceiling on familiar data. No agent eval has run with the groups yet.
+
+Public test v2, the eight new shops (not used for the design; labels written before any run):
+21 candidates, 3 states, two of them note columns that name only exceptions.
+
+| Run | Values right | Status columns found | Other columns grouped | Cost |
+|---|---|---|---|---|
+| First version, runs 1–3 | 15, 15, 4 of 15 | 3, 3, 1 of 3 | 0 / 18 | $0.0066 |
+| Empty replies asked again, runs 4–6 | 15, 14, 14 of 15 | 3 / 3 each | 0 / 18 | $0.0060 |
+| Blank cells labelled, runs 7–9 | 16, 17, 17 of 17 | 3 / 3 each | 0 / 18 | $0.0045 |
+
+Run 3 lost a shop to two empty replies in a row. Runs 5 and 6 labelled "bom hàng" (a customer
+refusing a cash-on-delivery parcel) `returned` instead of `cancelled`. Run 7 left one note
+column's blank cells unlabelled. Dev after the blank change: 115 / 115 in three runs ($0.0169).

@@ -1,18 +1,12 @@
 # Progress
 
-Loaded into every session; keep it under 60 lines and replace stale content. **Last updated:** 2026-11-29 (spelling merges)
+Loaded into every session; keep it under 60 lines and replace stale content. **Last updated:** 2026-11-29 (status groups)
 **Phase:** product, deeper analysis for non-technical users, in order B -> C -> D (user,
 2026-11-26): B fixed analyses (done), C insight cards, D multi-step deep analysis. The Zalo
 challenge ended 2026-11-25: its limits no longer apply; its data stays private.
 ## Next step
-- **General layouts** (ADR 0052, note 29) on `main`: regions, row roles, flagged families, a
-  `LayoutSpec` of fixed operators, coverage and shape checks, `DA_AGENT_INGEST_ROUTES`.
-  `docs/eval/layout.md`: dev 30 -> 48/49; held-out once 33 -> 38/47 (misses fixed on synthetic,
-  6/6). 2026-11-28, public test v2 (`private_test_v2/`, gitignored), 8 new shops: code-only
-  12 -> **17/17** ($0.020), easier than held-out; 9 reused-id shops left out. Build on v2
-  ($0.035): exclusion precision 100%, recall 3.5% (daily totals, 30% of a table, not rare): ADR
-  0054 + share check: 921/921 in a real run. ADR 0053: code alone decides personal data.
-  ADR 0055: fill-down hints, `-` is no value. Merged (a6c973a).
+- **General layouts** (ADR 0052, note 29) on `main`: dev 30 -> 48/49, held-out once 38/47, public
+  test v2 17/17 (`docs/eval/layout.md`). v2 build fixes (ADRs 0053–0055) merged (a6c973a).
 - **Schema context audit** (2026-11-29, $0, the +67 `regression` run, 48 misses): status
   variants not grouped 15, multi-step debt/stock 13, question reading 11, spelling variants 3,
   period 3, format 2, hidden name 1. Column descriptions echo the name or are empty (77%): not
@@ -21,7 +15,12 @@ challenge ended 2026-11-25: its limits no longer apply; its data stays private.
   spaces, tone placement, unaccented names; no fuzzy. $0 checks: 24/24 dev rebuilt
   (`eval/reports/rebuild-spellings`), 89,570 cells, no row count change; the +67 run's SQL
   rerun: 4 wrong -> right, 0 right changed; v2 padded ids merged (orders 18,453 -> 16,563,
-  staff 680 -> 300). No eval run (user). Next: status value groups, then a "did you mean" hint.
+  staff 680 -> 300). No eval run (user). Next: "did you mean" hint.
+- **Status groups** (ADR 0057, note 31, design + plan 2026-11-29), on `main`,
+  a model step after the build labels transaction states, `<col>_group` column,
+  agent guide only when groups exist. Dev 3 runs: 115/115 values, 24/24 columns, 0/82 false.
+  v2 (unseen): blank cells of note columns now labelled, empty replies asked again; 16-17/17,
+  3/3, 0/18. "bom hàng" ambiguous, prompt not tuned on v2. Next: agent eval with groups (ask).
 - **Analysis tools B** (ADR 0051, note 28, design + plan 2026-11-26) on `main`: `analyze` with
   explain_change, trend, forecast, correlation, outliers in the sandbox; card, "Vì sao thay đổi?".
   Checked in the running app ($0.006). Eval ($0.042, 3 attempts): right kind 8/10 each,
@@ -40,7 +39,7 @@ challenge ended 2026-11-25: its limits no longer apply; its data stays private.
    guessed (run 97d7bc1f; a UI guardrail); `\uXXXX` escapes in SQL text (2 runs in all reports).
 ## Baselines (Groq `gpt-oss-20b`, before 559f88a): `regression` +53 (93/40/17), holdout +44.
 ## Done
-- ADRs 0001–0056, notes 01–30. Scorer 3000/3000; splits in `eval/splits/splits.json`.
+- ADRs 0001–0057, notes 01–31. Scorer 3000/3000; splits in `eval/splits/splits.json`.
 - Agent, sandbox (escape tests pass), backend over HTTP, reports; RAG cut (note 05).
   `datasets-dev/`: 24/24 ok, parse 99.98%+, exclusion precision and recall 100%.
 ## Not verified
@@ -50,7 +49,7 @@ challenge ended 2026-11-25: its limits no longer apply; its data stays private.
 ## Waiting on the user
 - No rows, questions, rulebook, or answers in any commit or image (organiser rules). When the
   challenge ends: delete `train/`, `eval/reports/`, and Docker volumes with eval data.
-## Spend so far: about $4.51 (agent runs $3.55, spec proposals $0.61, layouts $0.26, demos $0.08).
+## Spend so far: about $4.57 (agent runs $3.55, spec proposals $0.61, layouts $0.26, demos $0.08, status groups $0.06).
 - Open: Vietnamese chart requests drew a chart in 1 of 3 Groq runs (`make_chart` text is English).
 ## Watch out
 - 30 questions on Groq cost about $0.05–0.10, and results vary run to run: compare totals.

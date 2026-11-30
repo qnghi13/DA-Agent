@@ -216,6 +216,16 @@ export const en = {
     distinct: (count: string) => ` · ${count} distinct`,
     notRead: (count: string, n: number, type: string, samples: string) =>
       `${count} ${n === 1 ? "cell" : "cells"} not read as ${type}${samples ? `, such as ${samples}` : ""}`,
+    groups: (text: string) => `Status groups: ${text}`,
+    unmapped: (values: string) => `No status group yet: ${values}`,
+    blankValue: "(blank)",
+    statusLabels: {
+      completed: "completed",
+      in_progress: "in progress",
+      cancelled: "cancelled",
+      returned: "returned",
+      other: "other",
+    } as Record<string, string>,
   },
   chart: {
     download: "Download chart",

@@ -226,3 +226,15 @@ def test_a_model_cannot_keep_spellings_as_written() -> None:
     result, _ = propose([kept])
 
     assert [c.keep_spellings for c in result.spec.tables[0].columns] == [False]
+
+
+def test_a_model_proposal_cannot_set_status_groups() -> None:
+    """Only the status step and the user label states (design 2026-11-29)."""
+    grouped = json.dumps(
+        {"tables": [{"source": "don", "name": "orders", "columns": [
+            {"source": "Tổng", "name": "total", "status_groups": {"x": "completed"}}]}]}
+    )  # fmt: skip
+
+    result, _ = propose([grouped])
+
+    assert [c.status_groups for c in result.spec.tables[0].columns] == [{}]

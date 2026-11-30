@@ -113,6 +113,12 @@ class ColumnBuild(BaseModel):
         description="The largest groups of spellings code merged into one value (ADR 0056).",
     )
     spelling_rows: int = Field(default=0, description="Cells rewritten by every spelling merge.")
+    status_groups: dict[str, str] = Field(
+        default_factory=dict, description="Value -> label of a status column, from the spec."
+    )
+    unmapped: list[ValueCount] = Field(
+        default_factory=list, description="Values of a status column its mapping does not know."
+    )
 
     @property
     def parse_rate(self) -> float:
@@ -438,7 +444,12 @@ def _build_table(
         )
         connection.execute(f"DROP TABLE {q(stage)}")
         connection.execute(f"ALTER TABLE {q(deduped)} RENAME TO {q(stage)}")
-    selected = [f"{parse_expression(c, c.source)} AS {q(c.name)}" for c in columns]
+    groups = _group_names(columns)
+    selected: list[str] = []
+    for c in columns:
+        selected.append(f"{parse_expression(c, c.source)} AS {q(c.name)}")
+        if c.source in groups:
+            selected.append(f"{_group_expression(c)} AS {q(groups[c.source])}")
     connection.execute(
         f"CREATE TABLE {q(table.name)} AS SELECT {', '.join(selected)}, _source, __row AS _row"
         f"{', _cell' if has_cell else ''} FROM {q(stage)} ORDER BY _source, __row"
@@ -497,6 +508,12 @@ def _build_table(
             checked.min_value, checked.max_value = _value_range(connection, table.name, column.name)
         _profile(connection, table.name, column, checked)
         report.columns.append(checked)
+        if column.source in groups:
+            checked.status_groups = dict(column.status_groups)
+            checked.unmapped = _unmapped(connection, table.name, column)
+            report.columns.append(
+                _group_column(connection, table.name, stage, column, groups[column.source])
+            )
     if new_sources:
         report.new_rows = _scalar(connection, f"SELECT count(*) FROM {q(stage)} WHERE {new}")
         report.new_columns = [
@@ -507,6 +524,54 @@ def _build_table(
     connection.execute(f"DROP TABLE {q(stage)}")
     connection.execute(f"DROP TABLE {q(marked)}")
     return report
+
+
+def _group_names(columns: list[ColumnSpec]) -> dict[str, str]:
+    """The clean name of each status column's group column, by the status column's source."""
+    taken = {c.name for c in columns}
+    names: dict[str, str] = {}
+    for column in columns:
+        if column.type == "text" and column.status_groups:
+            names[column.source] = _unique(f"{column.name}_group", taken)
+            taken.add(names[column.source])
+    return names
+
+
+def _group_expression(column: ColumnSpec) -> str:
+    """The label of each status value: other for a value the mapping does not know; for a blank
+    cell, the label under the key "" or NULL."""
+    cell = q(column.source)
+    groups = column.status_groups
+    blank = lit(groups[""]) if "" in groups else "NULL"  # "" holds the label of blank cells
+    branches = " ".join(
+        f"WHEN {cell} = {lit(value)} THEN {lit(label)}"
+        for value, label in sorted(groups.items())
+        if value
+    )
+    return f"CASE WHEN {cell} IS NULL OR trim({cell}) = '' THEN {blank} {branches} ELSE 'other' END"
+
+
+def _unmapped(
+    connection: duckdb.DuckDBPyConnection, table: str, column: ColumnSpec
+) -> list[ValueCount]:
+    known = ", ".join(lit(v) for v in sorted(column.status_groups))
+    name = q(column.name)
+    rows = connection.execute(
+        f"SELECT {name}, count(*) FROM {q(table)} WHERE {name} IS NOT NULL "
+        f"AND trim({name}) <> '' AND {name} NOT IN ({known}) "
+        f"GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT {MAX_SPELLING_GROUPS}"
+    ).fetchall()
+    return [ValueCount(value=str(value), rows=count) for value, count in rows]
+
+
+def _group_column(
+    connection: duckdb.DuckDBPyConnection, table: str, stage: str, status: ColumnSpec, name: str
+) -> ColumnBuild:
+    spec = ColumnSpec(source=status.source, name=name)
+    checked = _check_column(connection, table, stage, spec, quarantine=False)
+    checked.values = _known_values(connection, table, name)
+    _profile(connection, table, spec, checked)
+    return checked
 
 
 def _merge_spellings(

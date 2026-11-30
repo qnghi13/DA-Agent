@@ -17,6 +17,7 @@ from da_agent.agent.analysis import ANALYSIS_GUIDE, CHANGE_DIRECTIVE, analysis_d
 from da_agent.agent.checkpoints import checkpoint_version
 from da_agent.agent.graph import run_graph
 from da_agent.agent.loop_types import AgentLimits, Document
+from da_agent.agent.prompts import STATUS_GROUPS_GUIDE
 from da_agent.llm.client import CostLedger, LLMClient, ModelPrice, Route, RunBudget
 from da_agent.llm.types import (
     InvalidToolCallError,
@@ -29,7 +30,7 @@ from da_agent.llm.types import (
     Usage,
 )
 from da_agent.runner.runner import StatsResult
-from da_agent.storage.sqlite_dataset import QueryError, SqliteDataset
+from da_agent.storage.sqlite_dataset import QueryError, SqliteDataset, TableInfo
 
 TOTAL_SQL = "SELECT SUM(total) AS t FROM orders"
 
@@ -231,6 +232,33 @@ def test_requests_without_analysis_are_unchanged(stats_dataset: StatsDataset) ->
     result, adapter = run(stats_dataset, [plan(), sql(), submit("number", 350)])
     assert result.stop_reason == "answered"
     assert request_hash(adapter.requests) == REQUESTS_WITHOUT_ANALYSIS
+
+
+class GroupedDataset(SqliteDataset):
+    """The dataset fixture's tables, with a status group on orders (design 2026-11-29)."""
+
+    def describe(self) -> list[TableInfo]:
+        groups = {"status_group": {"completed": ["Xong"], "cancelled": ["Huỷ"]}}
+        return [replace(t, groups=groups) for t in super().describe()]
+
+
+def system_text(request: LLMRequest) -> str:
+    return next(m.content or "" for m in request.messages if m.role == "system")
+
+
+def test_a_dataset_with_status_groups_gets_the_groups_guide(
+    dataset: SqliteDataset, tmp_path: Path
+) -> None:
+    """Only datasets with groups see the extra guide, so other runs send the same bytes."""
+    _, plain = run(dataset, [plan(), sql(), submit("number", 350)])
+    _, grouped = run(
+        GroupedDataset(tmp_path / "shop.sqlite"), [plan(), sql(), submit("number", 350)]
+    )
+
+    answer_plain, answer_grouped = system_text(plain.requests[1]), system_text(grouped.requests[1])
+    assert STATUS_GROUPS_GUIDE in answer_grouped and STATUS_GROUPS_GUIDE not in answer_plain
+    assert answer_grouped.replace(STATUS_GROUPS_GUIDE + "\n\n", "") == answer_plain
+    assert '"groups"' in user_texts(grouped.requests[1])[0]
 
 
 # Planning

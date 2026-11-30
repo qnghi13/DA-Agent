@@ -65,13 +65,15 @@ def prepare_uploads(
     specs: dict[str, DatasetSpec] | None = None,
     workers: int = 1,
     layout_llm: LLMClient | None = None,
+    status_groups: bool = False,
 ) -> list[dict[str, Any]]:
     """Prepare each named upload into output_dir/datasets/<name>, and summarise each run.
 
     Uploads with a saved spec in `specs` are rebuilt with it and no model call. With workers above
     one, that many uploads are prepared at the same time, for a local model server; the money
     limit is checked as each upload starts, so uploads already running may pass it. The summary
-    keeps the order of `sources`."""
+    keeps the order of `sources`. With `status_groups`, a saved spec without status groups gets
+    them from `llm` (docs/design/2026-11-29-status-groups.md)."""
     uploads = runner.config.uploads_root
     if uploads is None:
         raise ValueError("the runner needs an uploads root")
@@ -83,6 +85,7 @@ def prepare_uploads(
         return _prepare_one(
             name, output_dir, runner, llm, ledger, description=description, max_cost=max_cost,
             max_tokens_per_upload=max_tokens_per_upload, specs=specs, layout_llm=layout_llm,
+            status_groups=status_groups,
         )  # fmt: skip
 
     if workers == 1:
@@ -103,9 +106,16 @@ def _prepare_one(
     max_tokens_per_upload: int,
     specs: dict[str, DatasetSpec] | None,
     layout_llm: LLMClient | None = None,
+    status_groups: bool = False,
 ) -> dict[str, Any]:
     if specs is not None and name in specs:
-        prepared = rebuild_dataset(name, runner, specs[name])
+        affordable = ledger.totals().cost_usd < max_cost
+        status_llm = llm if status_groups and affordable else None
+        documents = [{"path": "user description", "text": description}] if description else []
+        prepared = rebuild_dataset(
+            name, runner, specs[name], status_llm=status_llm, documents=documents, run_id=name,
+            budget=RunBudget(max_total_tokens=max_tokens_per_upload),
+        )  # fmt: skip
     elif llm is None:
         return {"shop": name, "status": "skipped_no_spec"}
     elif ledger.totals().cost_usd >= max_cost:
@@ -141,6 +151,11 @@ def _prepare_one(
         for file_name in ("raw.duckdb", "report.json"):
             if (raw_dir / file_name).exists():
                 shutil.copyfile(raw_dir / file_name, kept / file_name)
+    if prepared.status_groups is not None:
+        found = prepared.status_groups
+        row["status_groups"] = {t: sorted(columns) for t, columns in found.groups.items()}
+        row["status_group_problems"] = found.problems
+        row["status_group_error"] = found.error
     if prepared.proposal is not None:
         row["attempts"] = prepared.proposal.attempts
         row["problems"] = prepared.proposal.problems
@@ -196,6 +211,14 @@ def main() -> int:
     parser.add_argument(
         "--layout-routes", help="routes that propose sheet layouts; none: fast path only"
     )
+    parser.add_argument(
+        "--reuse-specs", type=Path,
+        help="rebuild uploads that have <dir>/<name>/spec.json with that spec, no proposal",
+    )  # fmt: skip
+    parser.add_argument(
+        "--status-groups", action="store_true",
+        help="label status columns of reused specs that have none, with --routes",
+    )  # fmt: skip
     args = parser.parse_args()
 
     root = args.output_dir.resolve()
@@ -206,10 +229,18 @@ def main() -> int:
     layout_llm = None
     if args.layout_routes:
         layout_llm = LLMClient(build_routes(args.layout_routes, os.environ), ledger)
+    specs = None
+    if args.reuse_specs:
+        specs = {
+            name: DatasetSpec.model_validate_json(path.read_text(encoding="utf-8"))
+            for name in sources
+            if (path := args.reuse_specs / name / "spec.json").is_file()
+        }
     summary = prepare_uploads(
         sources, root, runner, llm, ledger,
         description=args.description, max_cost=args.max_cost,
-        max_tokens_per_upload=args.max_tokens_per_upload, layout_llm=layout_llm,
+        max_tokens_per_upload=args.max_tokens_per_upload, layout_llm=layout_llm, specs=specs,
+        status_groups=args.status_groups,
     )  # fmt: skip
     write_summary(root, summary, ledger)
     return 0

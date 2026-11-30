@@ -80,6 +80,10 @@ export interface ColumnProfile {
   max: string | number | null;
   mean: number | null;
   top: { value: string; rows: number }[];
+  /** A status column's label -> values (docs/design/2026-11-29-status-groups.md). */
+  groups?: Record<string, string[]>;
+  /** Values of a status column its mapping does not know, most rows first. */
+  unmapped?: { value: string; rows: number }[];
 }
 
 export interface DatasetSummary {

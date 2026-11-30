@@ -11,6 +11,8 @@ Rebuild saved specs, with the calendar added and no model call:
 uv run python -m eval.datamate.prepare --data-dir train --output-dir eval/reports/rebuild \\
     --reuse-specs eval/reports/datasets-dev --max-cost 0
 
+Add `--status-groups --routes ... --max-cost 0.02` to label the status columns of saved specs.
+
 Shop files are copied into an uploads directory, because Runner mounts must sit under its roots.
 Holdout shops are refused unless --holdout is given, for the one holdout run at the end.
 """
@@ -112,6 +114,7 @@ def prepare_shops(
     max_tokens_per_shop: int,
     specs: dict[str, DatasetSpec] | None = None,
     workers: int = 1,
+    status_groups: bool = False,
 ) -> list[dict[str, Any]]:
     return prepare_uploads(
         {shop: data_dir / "data" / shop for shop in shops},
@@ -119,6 +122,7 @@ def prepare_shops(
         description=file_conventions(data_dir),
         max_cost=max_cost, max_tokens_per_upload=max_tokens_per_shop,
         extra_files=[data_dir / CALENDAR], specs=specs, workers=workers,
+        status_groups=status_groups,
     )  # fmt: skip
 
 
@@ -140,7 +144,13 @@ def main() -> int:
     parser.add_argument("--max-cost", type=float, required=True)
     parser.add_argument("--max-tokens-per-shop", type=int, default=150_000)
     parser.add_argument("--workers", type=int, default=1, help="shops at the same time")
+    parser.add_argument(
+        "--status-groups", action="store_true",
+        help="label status columns of saved specs that have none (needs --routes)",
+    )  # fmt: skip
     args = parser.parse_args()
+    if args.status_groups and not args.routes:
+        parser.error("--status-groups needs --routes")
 
     if args.all_shops:
         shops = [s for s in shops_in(args.data_dir, args.splits) if s in (args.shops or [s])]
@@ -154,7 +164,7 @@ def main() -> int:
     summary = prepare_shops(
         shops, args.data_dir, root, runner, llm, ledger,
         max_cost=args.max_cost, max_tokens_per_shop=args.max_tokens_per_shop, specs=specs,
-        workers=args.workers,
+        workers=args.workers, status_groups=args.status_groups,
     )  # fmt: skip
     write_summary(root, summary, ledger)
     return 0

@@ -61,3 +61,4 @@ decision, add a new ADR and mark the old one as superseded.
 | [0054](0054-frequent-subtotal-shapes.md) | A frequent sparse row shape is reported when it looks like subtotals | Accepted |
 | [0055](0055-fill-down-hints-and-dash-cells.md) | Code shows fill-down groups to the spec model, and a dash cell is no value | Accepted |
 | [0056](0056-spelling-merges.md) | Code merges spellings of one value in text columns, without a dictionary | Accepted |
+| [0057](0057-status-groups.md) | A model step after the build labels status values with fixed groups | Accepted |

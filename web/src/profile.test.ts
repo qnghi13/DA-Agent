@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ColumnProfile } from "./api";
 import { en } from "./i18n/en";
 import { vi } from "./i18n/vi";
-import { columnDetail, share } from "./profile";
+import { columnDetail, share, statusGroups, unmappedValues } from "./profile";
 
 const column = (extra: Partial<ColumnProfile>): ColumnProfile => ({
   name: "c",
@@ -69,5 +69,32 @@ describe("in Vietnamese", () => {
     expect(columnDetail(amount, vi)).toContain("2.500,5");
     expect(columnDetail(amount, vi)).not.toBe(columnDetail(amount, en));
     expect(share(1, 3, vi)).toBe("33,3%");
+  });
+});
+
+describe("statusGroups", () => {
+  const grouped = column({
+    groups: { completed: ["Xong", "Đã giao"], cancelled: ["Huỷ"] },
+    unmapped: [{ value: "Mới", rows: 1200 }],
+  });
+
+  it("lists each label with its values, in the reader's language", () => {
+    expect(statusGroups(grouped, en)).toBe("completed: Xong, Đã giao · cancelled: Huỷ");
+    expect(statusGroups(grouped, vi)).toBe("hoàn thành: Xong, Đã giao · huỷ: Huỷ");
+  });
+
+  it("lists values the mapping does not know with their rows", () => {
+    expect(unmappedValues(grouped, en)).toBe("Mới (1,200)");
+  });
+
+  it("names blank cells in the reader's language", () => {
+    const notes = column({ groups: { completed: [""], cancelled: ["Huỷ"] } });
+    expect(statusGroups(notes, en)).toBe("completed: (blank) · cancelled: Huỷ");
+    expect(statusGroups(notes, vi)).toBe("hoàn thành: (trống) · huỷ: Huỷ");
+  });
+
+  it("is empty for a column without groups", () => {
+    expect(statusGroups(column({}), en)).toBe("");
+    expect(unmappedValues(column({}), en)).toBe("");
   });
 });

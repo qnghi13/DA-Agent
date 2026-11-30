@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 from da_agent.ingestion.build import BuildReport, ColumnBuild, TableBuild
-from da_agent.ingestion.pipeline import parse_problems, prepare_dataset
+from da_agent.ingestion.pipeline import parse_problems, prepare_dataset, rebuild_dataset
 from da_agent.ingestion.report import (
     ColumnProfile,
     ColumnReport,
@@ -12,6 +12,7 @@ from da_agent.ingestion.report import (
     IngestReport,
     TableReport,
 )
+from da_agent.ingestion.spec import ColumnSpec, DatasetSpec, TableSpec
 from da_agent.llm.client import CostLedger, LLMClient, Route
 from da_agent.llm.types import LLMRequest, LLMResponse, PermanentLLMError, Usage
 from da_agent.runner.runner import BuildResult, BuildRun, IngestResult, IngestRun
@@ -524,3 +525,81 @@ def test_an_error_in_the_layout_stage_removes_the_fast_path_ingest_too(tmp_path:
         prepare_dataset("up", runner, spec_client, run_id="r", layout_llm=layout_client)  # type: ignore[arg-type]
 
     assert not (tmp_path / "ing1").exists()
+
+
+def dated_report(groups: dict[str, str] | None = None) -> BuildReport:
+    """An orders table with a date and a status column, as a build reports it."""
+    status = ColumnBuild(
+        name="status", source="Trạng thái", type="text", values=["Xong", "Huỷ"],
+        status_groups=groups or {},
+    )  # fmt: skip
+    day = ColumnBuild(name="day", source="Ngày", type="date")
+    return BuildReport(tables=[TableBuild(name="orders", source="don", columns=[day, status])])
+
+
+GROUPS_REPLY = json.dumps(
+    {"columns": [{"table": "orders", "column": "status",
+                  "groups": {"Xong": "completed", "Huỷ": "cancelled"}}]}
+)  # fmt: skip
+
+
+def test_status_groups_are_added_after_the_spec_and_built(tmp_path: Path) -> None:
+    runner = FakeRunner(tmp_path, [dated_report(), dated_report({"Xong": "completed"})])
+    client, adapter = llm([GOOD, GROUPS_REPLY])
+
+    prepared = prepare_dataset("u1", runner, client, run_id="r1")
+
+    assert prepared.status == "ok"
+    assert len(adapter.requests) == 2 and len(runner.specs) == 2
+    [orders] = prepared.spec.tables
+    status = next(c for c in orders.columns if c.source == "Trạng thái")
+    assert status.status_groups == {"Xong": "completed", "Huỷ": "cancelled"}
+    assert prepared.build.output_dir == tmp_path / "build2"
+    assert not (tmp_path / "build1").exists()
+    assert prepared.status_groups is not None and prepared.status_groups.attempts == 1
+
+
+def test_a_failed_group_step_keeps_the_first_build(tmp_path: Path) -> None:
+    runner = FakeRunner(tmp_path, [dated_report()])
+    client, _ = llm([GOOD, PermanentLLMError("down")])
+
+    prepared = prepare_dataset("u1", runner, client, run_id="r1")
+
+    assert prepared.status == "ok"
+    assert len(runner.specs) == 1
+    assert prepared.build.output_dir == tmp_path / "build1"
+    assert prepared.status_groups is not None and prepared.status_groups.error
+
+
+def test_a_rebuild_with_a_status_model_adds_groups(tmp_path: Path) -> None:
+    runner = FakeRunner(tmp_path, [dated_report(), dated_report({"Xong": "completed"})])
+    client, adapter = llm([GROUPS_REPLY])
+    spec = DatasetSpec(tables=[TableSpec(source="don", name="orders")])
+    described = [{"path": "user description", "text": "Chờ giao means waiting."}]
+
+    prepared = rebuild_dataset(
+        "u1", runner, spec, status_llm=client, documents=described, run_id="r1"
+    )
+
+    # The upload's own documents reach the step too, as when a dataset is first prepared.
+    prompt = adapter.requests[0].messages[-1].content or ""
+    assert "notes" in prompt and "Chờ giao means waiting." in prompt
+
+    assert len(runner.specs) == 2
+    assert prepared.spec.tables[0].columns[0].status_groups == {
+        "Xong": "completed", "Huỷ": "cancelled"
+    }  # fmt: skip
+    assert not (tmp_path / "build1").exists()
+
+
+def test_a_rebuild_of_a_grouped_spec_makes_no_call(tmp_path: Path) -> None:
+    runner = FakeRunner(tmp_path, [dated_report({"Xong": "completed", "Huỷ": "cancelled"})])
+    client, adapter = llm([])
+    grouped = ColumnSpec(
+        source="Trạng thái", name="status", status_groups={"Xong": "completed", "Huỷ": "cancelled"}
+    )
+    spec = DatasetSpec(tables=[TableSpec(source="don", name="orders", columns=[grouped])])
+
+    rebuild_dataset("u1", runner, spec, status_llm=client, run_id="r1")
+
+    assert adapter.requests == [] and len(runner.specs) == 1

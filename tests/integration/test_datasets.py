@@ -28,7 +28,13 @@ from da_agent.storage.workspaces import create_workspace
 from da_agent.worker.datasets import BuildHandler, DatasetOpener, IngestHandler
 from da_agent.worker.worker import PermanentJobError
 from tests.integration.conftest import POSTGRES_URL, apply_next_version
-from tests.unit.test_prepare_pipeline import GOOD, FakeRunner, llm
+from tests.unit.test_prepare_pipeline import (
+    GOOD,
+    GROUPS_REPLY,
+    FakeRunner,
+    dated_report,
+    llm,
+)
 
 pytestmark = pytest.mark.integration
 
@@ -62,13 +68,18 @@ def database(schema: str) -> dict[str, Any]:
 
 
 def ingest(
-    schema: str, conn: psycopg.Connection, workspace: UUID, tmp_path: Path, runner: FakeRunner
+    schema: str,
+    conn: psycopg.Connection,
+    workspace: UUID,
+    tmp_path: Path,
+    runner: FakeRunner,
+    script: list[str] | None = None,
 ) -> tuple[UUID, dict[str, Any]]:
     dataset_id = DatasetStore(conn).create(workspace, "Shop", "Revenue excludes cancelled orders.")
     job_id = JobQueue(conn).enqueue(workspace, "ingest", {"dataset_id": str(dataset_id)})
     job = JobQueue(conn).claim("w", lease_seconds=30)
     assert job is not None and job.id == job_id
-    client, _ = llm([GOOD])
+    client, _ = llm(script or [GOOD])
     handler = IngestHandler(
         **database(schema), runner=runner, llm=client, datasets_root=tmp_path / "datasets"
     )
@@ -108,6 +119,23 @@ def test_ingest_proposes_a_spec_and_installs_the_build(
     assert record.documents == [{"path": "README.md", "text": "notes"}]
     assert (tmp_path / "datasets" / str(dataset_id) / BUILD_REPORT).is_file()
     assert outcome["status"] == "ok"
+
+
+def test_the_summary_shows_status_groups_and_unmapped_values(
+    schema: str, conn: psycopg.Connection, workspace: UUID, tmp_path: Path
+) -> None:
+    """Status groups (docs/design/2026-11-29-status-groups.md) are shown read-only in review."""
+    grouped = dated_report({"Xong": "completed", "Huỷ": "cancelled"})
+    runner = WritingRunner(tmp_path, [dated_report(), grouped])
+
+    dataset_id, _ = ingest(schema, conn, workspace, tmp_path, runner, [GOOD, GROUPS_REPLY])
+
+    record = DatasetStore(conn).get(dataset_id, workspace)
+    assert record is not None
+    profile = {c["name"]: c for c in record.summary["tables"][0]["profile"]}
+    assert profile["status"]["groups"] == {"completed": ["Xong"], "cancelled": ["Huỷ"]}
+    assert profile["status"]["unmapped"] == []
+    assert "groups" not in profile["day"]
 
 
 def test_a_failed_ingest_marks_the_dataset_failed(

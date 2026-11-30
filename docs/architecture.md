@@ -180,6 +180,9 @@ secrets ([ADR 0009](adr/0009-parse-uploads-in-sandbox.md)).
    In text columns, code merges spellings of one value (case, spaces, tone placement, a name
    typed without accents) before dedupe; near spellings stay apart
    ([ADR 0056](adr/0056-spelling-merges.md)).
+   After a good build, one model call labels the values of transaction status columns with
+   fixed groups, checked by code; a rebuild adds `<column>_group`
+   ([ADR 0057](adr/0057-status-groups.md)).
 7. **The user approves the spec** in the UI. Evals auto-approve.
 8. **Load into DuckDB:** the agent queries only cleaned views. Original columns stay available for
    cross-checking.

@@ -15,6 +15,7 @@ def fake_prepared(name: str) -> SimpleNamespace:
     return SimpleNamespace(
         status="ok", ingest=SimpleNamespace(duration_seconds=0.0, output_dir=None),
         proposal=None, build=None, spec=None, dropped_rules=[], deduplicated={}, layout=None,
+        status_groups=None,
     )  # fmt: skip
 
 

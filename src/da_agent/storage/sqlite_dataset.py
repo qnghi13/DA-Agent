@@ -8,7 +8,7 @@ process, so use it only for trusted evaluation data until the sandbox exists.
 import sqlite3
 import time
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
@@ -58,6 +58,9 @@ class TableInfo:
     columns: list[Column]
     # What one row is, such as "one order line", when the dataset knows it.
     description: str = ""
+    # Status labels by group column: {"status_group": {"completed": ["Xong", ...]}}
+    # (docs/design/2026-11-29-status-groups.md).
+    groups: dict[str, dict[str, list[str]]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)

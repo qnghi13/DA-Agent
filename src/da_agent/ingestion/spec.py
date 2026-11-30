@@ -37,6 +37,9 @@ class _Model(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+StatusLabel = Literal["completed", "in_progress", "cancelled", "returned", "other"]
+
+
 class ColumnSpec(_Model):
     source: str = Field(description="Raw column name, exactly as in the profile.")
     name: Identifier = Field(
@@ -50,6 +53,9 @@ class ColumnSpec(_Model):
     description: str = Field(default="", max_length=300)
     # Set only by the user: a text column whose spellings code must not merge (ADR 0056).
     keep_spellings: bool = False
+    # Value -> label for a transaction status column, set by the status step or the user, never
+    # by a spec proposal (docs/design/2026-11-29-status-groups.md).
+    status_groups: dict[str, StatusLabel] = Field(default_factory=dict)
 
 
 ConditionOp = Literal["blank", "not_blank", "equals", "starts_with", "contains"]
@@ -327,12 +333,14 @@ def sanitize_spec(spec: DatasetSpec, report: IngestReport) -> tuple[DatasetSpec,
                 )
             names.add(name)
             sensitive = column.source in personal[source]
-            # Only the user keeps a column's spellings as written (ADR 0056).
+            # Only the user keeps a column's spellings as written (ADR 0056), and only the
+            # status step or the user labels states.
             update = {
                 "name": name,
                 "date_formats": formats,
                 "sensitive": sensitive,
                 "keep_spellings": False,
+                "status_groups": {},
             }
             columns.append(column.model_copy(update=update))
         # Models often name a column by its clean name here; map it back to the raw column. An

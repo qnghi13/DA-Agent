@@ -25,7 +25,13 @@ from da_agent.agent.prompts import (
 )
 from da_agent.agent.rules import RuleIndex
 from da_agent.agent.stop import StopToken
-from da_agent.agent.tools import SUBMIT_ANSWER, Dataset, execute_tool, tool_specs
+from da_agent.agent.tools import (
+    SUBMIT_ANSWER,
+    Dataset,
+    execute_tool,
+    has_status_groups,
+    tool_specs,
+)
 from da_agent.llm.client import LLMClient
 from da_agent.llm.types import (
     BudgetExceededError,
@@ -103,7 +109,10 @@ def _loop(
     stop: StopToken,
 ) -> AgentResult:
     messages = [
-        Message(role="system", content=build_system_prompt(documents)),
+        Message(
+            role="system",
+            content=build_system_prompt(documents, status_groups=has_status_groups(dataset)),
+        ),
         Message(role="user", content=build_user_prompt(question, as_of)),
     ]
     steps: list[ToolStep] = []

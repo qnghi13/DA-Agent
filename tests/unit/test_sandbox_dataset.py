@@ -4,6 +4,7 @@ import datetime as dt
 
 import pytest
 
+from da_agent.agent.tools import describe_tables
 from da_agent.ingestion.build import BuildReport, ColumnBuild, TableBuild
 from da_agent.runner.runner import DateSpan, SqlResult, SqlRun, StatsResult, StatsRun
 from da_agent.storage.sandbox_dataset import SandboxDataset
@@ -244,3 +245,36 @@ def test_stats_failures_keep_their_kind(status: str, kind: str) -> None:
         dataset.stats("trend", "SELECT day AS d, total AS t FROM orders", "d", "t")
 
     assert error.value.kind == kind
+
+
+def test_describe_lists_status_groups_by_their_group_column() -> None:
+    """The agent filters on the group column and sees which values each label holds."""
+    status = ColumnBuild(
+        name="status", source="TT", type="text", values=["Xong", "Huỷ", "Đã giao"],
+        status_groups={"Xong": "completed", "Huỷ": "cancelled", "Đã giao": "completed"},
+    )  # fmt: skip
+    group = ColumnBuild(name="status_group", source="TT", type="text", values=["completed"])
+    report = BuildReport(tables=[TableBuild(name="orders", source="don", columns=[status, group])])
+    dataset = SandboxDataset(FakeRunner(SqlResult(status="ok")), "shop_1", report)
+
+    [described] = describe_tables(dataset)
+
+    assert described["groups"] == {
+        "status_group": {"completed": ["Xong", "Đã giao"], "cancelled": ["Huỷ"]}
+    }
+    plain = SandboxDataset(FakeRunner(SqlResult(status="ok")), "s", REPORT)
+    assert "groups" not in describe_tables(plain)[0]
+
+
+def test_describe_shows_blank_cells_of_a_status_as_blank() -> None:
+    status = ColumnBuild(
+        name="note", source="GC", type="text", values=["Huỷ", "Đang giao"],
+        status_groups={"Huỷ": "cancelled", "Đang giao": "in_progress", "": "completed"},
+    )  # fmt: skip
+    group = ColumnBuild(name="note_group", source="GC", type="text", values=["completed"])
+    report = BuildReport(tables=[TableBuild(name="orders", source="don", columns=[status, group])])
+    dataset = SandboxDataset(FakeRunner(SqlResult(status="ok")), "shop_1", report)
+
+    [described] = describe_tables(dataset)
+
+    assert described["groups"]["note_group"]["completed"] == ["(blank)"]

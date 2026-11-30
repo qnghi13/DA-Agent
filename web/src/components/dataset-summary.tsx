@@ -1,6 +1,6 @@
 import { ChevronRight, FileText } from "lucide-react";
 import type { ColumnProfile, Dataset } from "@/api";
-import { columnDetail, share } from "@/profile";
+import { columnDetail, share, statusGroups, unmappedValues } from "@/profile";
 import { cn } from "@/lib/utils";
 import { useT } from "@/i18n/context";
 import type { Messages } from "@/i18n/en";
@@ -98,6 +98,8 @@ function Columns({ columns, rows }: { columns: ColumnProfile[]; rows: number }) 
         {columns.map((column) => {
           const failed = column.filled - column.parsed;
           const detail = columnDetail(column, m);
+          const groups = statusGroups(column, m);
+          const unmapped = unmappedValues(column, m);
           return (
             <li key={column.name} className="flex flex-col gap-0.5 py-2">
               <div className="flex items-baseline justify-between gap-3">
@@ -116,6 +118,10 @@ function Columns({ columns, rows }: { columns: ColumnProfile[]; rows: number }) 
                   {detail}
                 </p>
               )}
+              {groups && (
+                <p className="text-muted-foreground text-xs">{m.summary.groups(groups)}</p>
+              )}
+              {unmapped && <p className="text-warning text-xs">{m.summary.unmapped(unmapped)}</p>}
               {failed > 0 && (
                 <p className="text-warning text-xs">
                   {m.summary.notRead(

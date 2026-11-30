@@ -54,7 +54,14 @@ from da_agent.agent.prompts import (
 )
 from da_agent.agent.rules import RuleIndex
 from da_agent.agent.stop import RunStopped, StopToken
-from da_agent.agent.tools import SUBMIT_ANSWER, Dataset, describe_tables, execute_tool, tool_specs
+from da_agent.agent.tools import (
+    SUBMIT_ANSWER,
+    Dataset,
+    describe_tables,
+    execute_tool,
+    has_status_groups,
+    tool_specs,
+)
 from da_agent.agent.verify import (
     DateRanges,
     Problem,
@@ -223,7 +230,10 @@ def _first_messages(state: AgentState, context: AgentContext) -> list[Message]:
     )
     tables = json.dumps(describe_tables(context.dataset), ensure_ascii=False)
     user = "\n\n".join(part for part in (question, notes, f"Dataset tables:\n{tables}") if part)
-    system = build_system_prompt(context.documents, schema_given=True, analysis=context.analysis)
+    system = build_system_prompt(
+        context.documents, schema_given=True, analysis=context.analysis,
+        status_groups=has_status_groups(context.dataset),
+    )  # fmt: skip
     return [
         Message(role="system", content=system),
         Message(role="user", content=user),

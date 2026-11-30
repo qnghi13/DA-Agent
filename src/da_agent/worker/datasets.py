@@ -75,7 +75,7 @@ def _column_profile(column: ColumnBuild) -> dict[str, Any]:
     """One column as people see it in the data overview (docs/design/2026-11-14-data-overview.md).
     Hidden columns are not in the clean table, so they have no profile."""
     dates = column.type in ("date", "datetime")
-    return {
+    profile: dict[str, Any] = {
         "name": column.name,
         "type": column.type,
         "filled": column.non_blank,
@@ -87,6 +87,14 @@ def _column_profile(column: ColumnBuild) -> dict[str, Any]:
         "mean": column.number_mean,
         "top": [{"value": v.value, "rows": v.rows} for v in column.top_values],
     }
+    if column.status_groups:
+        # Read-only in the review (docs/design/2026-11-29-status-groups.md): label -> values.
+        groups: dict[str, list[str]] = {}
+        for value, label in column.status_groups.items():
+            groups.setdefault(label, []).append(value)
+        profile["groups"] = groups
+        profile["unmapped"] = [{"value": v.value, "rows": v.rows} for v in column.unmapped]
+    return profile
 
 
 def _install(build_dir: Path, root: Path, name: str) -> None:

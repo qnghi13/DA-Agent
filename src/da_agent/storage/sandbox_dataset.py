@@ -14,7 +14,8 @@ import sqlglot
 from sqlglot import exp
 from sqlglot.errors import ParseError
 
-from da_agent.ingestion.build import BuildReport, ColumnBuild
+from da_agent.ingestion.build import BuildReport, ColumnBuild, TableBuild
+from da_agent.ingestion.status_groups import BLANK_TOKEN, STATUS_LABELS
 from da_agent.runner.runner import DateSpan, SqlResult, SqlRun, StatsKind, StatsResult, StatsRun
 from da_agent.security.sql_guard import SqlRejectedError, validate_select
 from da_agent.storage.sqlite_dataset import (
@@ -36,6 +37,25 @@ SQL_TYPES = {
     "datetime": "TIMESTAMP",
     "boolean": "BOOLEAN",
 }
+
+
+def _groups(table: TableBuild) -> dict[str, dict[str, list[str]]]:
+    """The values of each label, by the group column that follows its status column."""
+    found: dict[str, dict[str, list[str]]] = {}
+    for index, column in enumerate(table.columns):
+        if not column.status_groups:
+            continue
+        group = next((c for c in table.columns[index + 1 :] if c.source == column.source), None)
+        if group is None:
+            continue
+        found[group.name] = {
+            label: [
+                v or BLANK_TOKEN for v, chosen in column.status_groups.items() if chosen == label
+            ]
+            for label in STATUS_LABELS
+            if label in column.status_groups.values()
+        }
+    return found
 
 
 def _range(column: ColumnBuild) -> tuple[str, str] | None:
@@ -74,6 +94,7 @@ class SandboxDataset:
                     for c in table.columns
                 ],
                 table.description,
+                _groups(table),
             )
             for table in report.tables
             if table.error is None

@@ -145,7 +145,13 @@ def _describe_table(table: TableInfo) -> dict[str, Any]:
     values = {column.name: list(column.values) for column in table.columns if column.values}
     if values:
         described["values"] = values
+    if table.groups:
+        described["groups"] = table.groups
     return described
+
+
+def has_status_groups(dataset: Dataset) -> bool:
+    return any(table.groups for table in dataset.describe())
 
 
 def describe_tables(dataset: Dataset) -> list[dict[str, Any]]:

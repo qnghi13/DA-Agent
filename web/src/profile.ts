@@ -38,3 +38,20 @@ export function columnDetail(column: ColumnProfile, m: Messages): string {
   }
   return column.top.map((top) => `${top.value} (${number.format(top.rows)})`).join(", ");
 }
+
+/** A status column's groups, "completed: Xong, Đã giao · cancelled: Huỷ", or "" without any. */
+export function statusGroups(column: ColumnProfile, m: Messages): string {
+  if (!column.groups) return "";
+  return Object.entries(column.groups)
+    .map(([label, values]) => {
+      const named = values.map((value) => (value === "" ? m.summary.blankValue : value));
+      return `${m.summary.statusLabels[label] ?? label}: ${named.join(", ")}`;
+    })
+    .join(" · ");
+}
+
+/** Values of a status column its mapping does not know, with their rows, or "". */
+export function unmappedValues(column: ColumnProfile, m: Messages): string {
+  const number = numberFormat(m, 0);
+  return (column.unmapped ?? []).map((v) => `${v.value} (${number.format(v.rows)})`).join(", ");
+}

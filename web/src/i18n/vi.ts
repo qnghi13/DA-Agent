@@ -168,6 +168,16 @@ export const vi: Messages = {
     distinct: (count: string) => ` · ${count} giá trị khác nhau`,
     notRead: (count: string, _n: number, type: string, samples: string) =>
       `${count} ô không đọc được thành ${type}${samples ? `, ví dụ ${samples}` : ""}`,
+    groups: (text: string) => `Nhóm trạng thái: ${text}`,
+    unmapped: (values: string) => `Chưa có nhóm trạng thái: ${values}`,
+    blankValue: "(trống)",
+    statusLabels: {
+      completed: "hoàn thành",
+      in_progress: "đang xử lý",
+      cancelled: "huỷ",
+      returned: "trả hàng",
+      other: "khác",
+    },
   },
   chart: {
     download: "Tải biểu đồ",
