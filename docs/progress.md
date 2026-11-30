@@ -6,12 +6,12 @@ Loaded into every session; keep it under 60 lines and replace stale content. **L
 challenge ended 2026-11-25: its limits no longer apply; its data stays private.
 ## Next step
 - **General layouts** (ADR 0052, note 29) on `main`: dev 48/49, v2 17/17; v2 fixes (0053–0055).
-- **Schema facts and guards** (ADR 0059, note 32, design + plan 2026-11-30), branch
-  `feat/schema-facts` (committed, not merged): distinct counts and frequent values (walk-ins) in
+- **Schema facts and guards** (ADR 0059, note 32, design + plan 2026-11-30), on `main`
+  (f2ea328): distinct counts and frequent values (walk-ins) in
   the schema, a note and one send-back for `timestamp <= 'day'`, date-shaped text answers become
   `date`, a `number` answer to a "%" question is sent back once. $0: frequent 12/12 dev, 2/2 v2,
-  0 false; replay of the +76 run touches 3 + 3 misses and no correct answer. Next: one
-  `regression` run (ask first), then group 2: a fixed "balance as of a day" analysis (debt,
+  0 false; replay of the +76 run touches 3 + 3 misses and no correct answer. No eval run
+  (user, 2026-12-01). Next: group 2: a fixed "balance as of a day" analysis (debt,
   stock, batch; 9 misses). Audit of the +76 run's 42 misses in `docs/eval/README.md`.
 - **Spelling merges** (ADR 0056, note 30), on `main`: build merges case,
   spaces, tone placement, unaccented names; no fuzzy. $0 checks: 24/24 dev rebuilt
