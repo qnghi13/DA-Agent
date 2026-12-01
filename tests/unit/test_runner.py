@@ -648,3 +648,24 @@ def test_an_ingest_request_carries_a_layout_through_json() -> None:
 
     assert IngestRun.model_validate_json(request.model_dump_json()) == request
     assert IngestRun(upload_id="up_4").layout is None
+
+
+def test_stats_sends_balance_arguments_as_json(config: RunnerConfig) -> None:
+    calls: list = []
+    runner = sql_runner(config, Captured(0, b'{"kind": "balance"}', b"", truncated=False), calls)
+
+    runner.stats(
+        change_run(
+            analysis="balance", dimensions=["order_id"], before=None, after=None,
+            as_of=dt.date(2025, 11, 12), opened="opened", ages=[7, 15],
+        )
+    )  # fmt: skip
+
+    sent = json.loads(calls[0]["input"])
+    assert (sent["analysis"], sent["as_of"]) == ("balance", "2025-11-12")
+    assert (sent["opened"], sent["ages"]) == ("opened", [7, 15])
+
+
+def test_a_stats_run_takes_at_most_five_ages() -> None:
+    with pytest.raises(ValidationError):
+        change_run(analysis="balance", ages=[1, 2, 3, 4, 5, 6])

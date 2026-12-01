@@ -197,10 +197,23 @@ describe("analysisHeadline", () => {
   });
 });
 
+describe("balance headline", () => {
+  it("says what remains at the end of the day in both languages", () => {
+    const balance = {
+      kind: "balance" as const,
+      arguments: { x: "moved_on", y: "amount", as_of: "2025-11-12" },
+      summary: { total: 60000, open_items: 2, as_of: "2025-11-12" },
+      notes: [],
+    };
+    expect(analysisHeadline(balance, en)).toBe("60,000 remains in 2 items at the end of 2025-11-12.");
+    expect(analysisHeadline(balance, vi)).toBe("Còn 60.000 ở 2 mục, tính đến hết ngày 2025-11-12.");
+  });
+});
+
 describe("notes", () => {
   it("every note code has a translation in both languages", () => {
     for (const code of NOTE_CODES) {
-      const note = { code, params: { period: "2026-11", data_start: "2026-01-15", data_end: "2026-11-26", count: 2, grain: "month", column: "revenue", start: "2026-01-01", end: "2026-11-26" }, text: "fallback" };
+      const note = { code, params: { period: "2026-11", data_start: "2026-01-15", data_end: "2026-11-26", count: 2, grain: "month", column: "revenue", start: "2026-01-01", end: "2026-11-26", rows: 3, items: 2, total: -20, as_of: "2025-11-12" }, text: "fallback" };
       expect(noteText(note, en)).not.toBe("fallback");
       expect(noteText(note, vi)).not.toBe("fallback");
     }

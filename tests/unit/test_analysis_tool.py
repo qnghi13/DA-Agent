@@ -15,6 +15,7 @@ from da_agent.agent.analysis import (
     CHANGE_GUIDANCE,
     AnalyzeArgumentError,
     additive_problem,
+    analysis_directive,
     parse_analyze,
 )
 from da_agent.agent.tools import execute_tool, tool_specs
@@ -55,9 +56,24 @@ class FakeStatsDataset:
     def query(self, sql: str) -> QueryResult:
         return QueryResult(["n"], [[1]], False)
 
-    def stats(self, kind, sql, x, y, *, dimensions=(), before=None, after=None, periods=1):
+    def stats(
+        self,
+        kind,
+        sql,
+        x,
+        y,
+        *,
+        dimensions=(),
+        before=None,
+        after=None,
+        periods=1,
+        as_of=None,
+        opened=None,
+        ages=(),
+    ):
         self.calls.append({"kind": kind, "sql": sql, "x": x, "y": y, "dimensions": list(dimensions),
-                           "before": before, "after": after, "periods": periods})  # fmt: skip
+                           "before": before, "after": after, "periods": periods,
+                           "as_of": as_of, "opened": opened, "ages": list(ages)})  # fmt: skip
         if isinstance(self.result, BaseException):
             raise self.result
         return self.result
@@ -247,3 +263,87 @@ def test_a_sum_inside_a_cte_is_additive() -> None:
         "SELECT day, branch, revenue FROM t"
     )
     assert additive_problem(sql, "revenue") is None
+
+
+BALANCE_SQL = (
+    "SELECT day AS moved_on, total AS amount, order_id, customer, day AS opened FROM orders "
+    "UNION ALL SELECT paid_at, -amount, order_id, customer, NULL FROM payments"
+)
+BALANCE = {
+    "kind": "balance",
+    "sql": BALANCE_SQL,
+    "x": "moved_on",
+    "y": "amount",
+    "dimensions": ["order_id", "customer"],
+    "as_of": "2025-11-12",
+    "opened": "opened",
+    "ages": [7, 15],
+}
+
+
+def test_balance_arguments_are_read() -> None:
+    request = parse_analyze(BALANCE)
+
+    assert (request.kind, request.dimensions) == ("balance", ("order_id", "customer"))
+    assert (request.as_of, request.opened, request.ages) == (
+        dt.date(2025, 11, 12),
+        "opened",
+        (7, 15),
+    )
+
+
+def test_a_plain_balance_needs_only_a_day() -> None:
+    request = parse_analyze({k: v for k, v in BALANCE.items() if k not in ("opened", "ages")}
+                            | {"dimensions": []})  # fmt: skip
+
+    assert (request.dimensions, request.opened, request.ages) == ((), None, ())
+
+
+@pytest.mark.parametrize(
+    ("change", "fragment"),
+    [
+        ({"as_of": None}, "as_of"),
+        ({"as_of": "12/11/2025"}, "as_of"),
+        ({"dimensions": ["a", "b", "c"]}, "dimensions"),
+        ({"dimensions": "order_id"}, "dimensions"),
+        ({"opened": None}, "opened"),
+        ({"dimensions": []}, "item"),
+        ({"ages": [15, 7]}, "increasing"),
+        ({"ages": [1, 2, 3, 4, 5, 6]}, "ages"),
+        ({"ages": [-1, 7]}, "ages"),
+        ({"ages": "7,15"}, "ages"),
+        ({"opened": 5}, "opened"),
+    ],
+)
+def test_unusable_balance_arguments_are_refused(change: dict[str, Any], fragment: str) -> None:
+    with pytest.raises(AnalyzeArgumentError, match=fragment):
+        parse_analyze(BALANCE | change)
+
+
+def test_a_balance_call_reaches_the_dataset_with_its_day() -> None:
+    dataset = FakeStatsDataset(StatsResult(status="ok", kind="balance", summary={"total": 60}))
+
+    text, step = analyze(BALANCE, dataset)
+
+    assert step.ok
+    [call] = dataset.calls
+    assert (call["kind"], call["as_of"]) == ("balance", dt.date(2025, 11, 12))
+    assert (call["opened"], call["ages"]) == ("opened", [7, 15])
+    payload = json.loads(text)
+    assert payload["arguments"]["as_of"] == "2025-11-12"
+    assert payload["summary"] == {"total": 60}
+
+
+def test_the_balance_directive_asks_for_signed_movements() -> None:
+    directive = analysis_directive("balance")
+
+    assert "'balance'" in directive and "UNION ALL" in directive
+    assert directive != analysis_directive("trend").replace("trend", "balance")
+
+
+@pytest.mark.parametrize("change", [{"ages": [7, 100_001]}, {"opened": "o" * 201}])
+def test_balance_arguments_past_the_request_limits_are_refused_early(
+    change: dict[str, Any],
+) -> None:
+    with pytest.raises(AnalyzeArgumentError):
+        parse_analyze(BALANCE | change)

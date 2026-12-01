@@ -330,6 +330,9 @@ def _analyze(
             before=request.before,
             after=request.after,
             periods=request.periods,
+            as_of=request.as_of,
+            opened=request.opened,
+            ages=request.ages,
         )
     except QueryError as error:
         return _error(ANALYZE, error.kind, str(error), sql=request.sql)

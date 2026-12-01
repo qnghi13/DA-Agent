@@ -160,6 +160,9 @@ class SandboxDataset:
         before: DateSpan | None = None,
         after: DateSpan | None = None,
         periods: int = 1,
+        as_of: dt.date | None = None,
+        opened: str | None = None,
+        ages: Sequence[int] = (),
     ) -> StatsResult:
         """Run a fixed analysis (ADR 0051) on a guarded query, or raise QueryError. The dates the
         data covers come from the build report, so code can refuse a range that runs past them
@@ -180,6 +183,9 @@ class SandboxDataset:
                 before=before,
                 after=after,
                 periods=periods,
+                as_of=as_of,
+                opened=opened,
+                ages=list(ages),
                 data_start=start,
                 data_end=end,
             )

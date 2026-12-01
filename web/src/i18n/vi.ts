@@ -608,6 +608,8 @@ export const vi: Messages = {
       forecast: "Làm trơn hàm mũ trên các kỳ trọn vẹn, kèm khoảng 95%.",
       correlation: "Tương quan Pearson và Spearman trên mọi dòng.",
       outliers: "Điểm số tính từ trung vị; giá trị cách xa trung vị là bất thường.",
+      balance:
+        "Cộng các phát sinh có dấu đến hết ngày cho từng mục; chỉ mục còn trên 0 mới được tính, nên mục trả thừa không bù cho mục khác.",
     },
     other: "Khác",
     blank: "(trống)",
@@ -631,6 +633,8 @@ export const vi: Messages = {
         ? `${p.x} và ${p.y} không đi cùng nhau (r = ${p.r}).`
         : `${p.x} và ${p.y}: tương quan ${p.positive ? "thuận" : "nghịch"}, mức ${STRENGTHS[p.strength] ?? p.strength} (r = ${p.r}).`,
     outliersHeadline: (p: { count: string; measure: string }) => `${p.count} giá trị ${p.measure} bất thường.`,
+    balanceHeadline: (p: { total: string; items: string; day: string }) =>
+      `Còn ${p.total} ở ${p.items} mục, tính đến hết ngày ${p.day}.`,
     notes: {
       unfinished_first: (p: NoteParams) => `Bỏ ${p.period}: dữ liệu bắt đầu từ ${p.data_start}.`,
       unfinished_last: (p: NoteParams) => `Bỏ ${p.period}: dữ liệu chỉ đến ${p.data_end}.`,
@@ -642,6 +646,13 @@ export const vi: Messages = {
       flat_total: (_: NoteParams) => "Tổng gần như không đổi, nên không hiện tỷ lệ đóng góp.",
       before_zero: (_: NoteParams) => "Tổng kỳ trước bằng 0, nên không có phần trăm thay đổi.",
       missing_dates: (p: NoteParams) => `${p.count} dòng không có ${p.column}; đã bỏ qua.`,
+      later_left_out: (p: NoteParams) => `Bỏ ${p.rows} phát sinh sau ngày ${p.as_of}.`,
+      missing_left_out: (p: NoteParams) => `Bỏ ${p.rows} dòng không có ngày hoặc không có số tiền.`,
+      no_item: (p: NoteParams) => `Bỏ ${p.rows} dòng không ghi mục nào.`,
+      negative_items: (p: NoteParams) => `${p.items} mục đang dưới 0 (tổng ${p.total}) không được tính.`,
+      no_group: (p: NoteParams) => `${p.items} mục còn dư không thuộc nhóm nào; ${p.total} của chúng vẫn tính vào tổng.`,
+      group_changed: (p: NoteParams) => `${p.items} mục nằm ở hơn một nhóm; mỗi mục tính vào nhóm gần nhất.`,
+      no_opened: (p: NoteParams) => `${p.items} mục còn dư không có ngày bắt đầu, nên không thuộc nhóm tuổi nào.`,
     },
   },
 };

@@ -173,6 +173,9 @@ class StatsDataset(SqliteDataset):
         before: Any = None,
         after: Any = None,
         periods: int = 1,
+        as_of: Any = None,
+        opened: Any = None,
+        ages: Any = (),
     ) -> Any:
         self.calls.append(
             {"kind": kind, "sql": sql, "x": x, "y": y, "dimensions": list(dimensions),

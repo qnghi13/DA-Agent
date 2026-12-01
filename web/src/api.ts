@@ -519,7 +519,7 @@ export function exportFileUrl(id: string): string {
 }
 
 /** A fixed analysis the agent ran (ADR 0051): code computed it from the query's rows. */
-export type AnalysisKind = "explain_change" | "trend" | "forecast" | "correlation" | "outliers";
+export type AnalysisKind = "explain_change" | "trend" | "forecast" | "correlation" | "outliers" | "balance";
 
 /** A choice code made, such as leaving out an unfinished month: a code the web translates, and the
  * English sentence the model read. */

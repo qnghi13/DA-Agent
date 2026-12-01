@@ -645,6 +645,8 @@ export const en = {
       forecast: "Exponential smoothing over the whole periods, with a 95% range.",
       correlation: "Pearson and Spearman correlation over every row.",
       outliers: "A score from the median; values far from it stand out.",
+      balance:
+        "Signed movements added up to the end of the day for each item; only items above zero count, so an overpaid item never offsets another.",
     } as Record<string, string>,
     other: "Other",
     blank: "(blank)",
@@ -675,6 +677,8 @@ export const en = {
         ? `${p.x} and ${p.y} do not move together (r = ${p.r}).`
         : `${p.x} and ${p.y}: a ${p.strength} ${p.positive ? "positive" : "negative"} correlation (r = ${p.r}).`,
     outliersHeadline: (p: { count: string; measure: string }) => `${p.count} unusual values of ${p.measure}.`,
+    balanceHeadline: (p: { total: string; items: string; day: string }) =>
+      `${p.total} remains in ${p.items} items at the end of ${p.day}.`,
     notes: {
       unfinished_first: (p: NoteParams) => `${p.period} is left out: the data starts on ${p.data_start}.`,
       unfinished_last: (p: NoteParams) => `${p.period} is left out: the data ends on ${p.data_end}.`,
@@ -686,6 +690,13 @@ export const en = {
       flat_total: (_: NoteParams) => "The total barely moved, so no shares are shown.",
       before_zero: (_: NoteParams) => "The earlier total is 0, so there is no percent change.",
       missing_dates: (p: NoteParams) => `${p.count} rows have no ${p.column}; they are left out.`,
+      later_left_out: (p: NoteParams) => `${p.rows} movements after ${p.as_of} are left out.`,
+      missing_left_out: (p: NoteParams) => `${p.rows} rows have no date or no amount and are left out.`,
+      no_item: (p: NoteParams) => `${p.rows} rows name no item and are left out.`,
+      negative_items: (p: NoteParams) => `${p.items} items are below zero (${p.total} in all) and are left out.`,
+      no_group: (p: NoteParams) => `${p.items} open items have no group; their ${p.total} counts in the total.`,
+      group_changed: (p: NoteParams) => `${p.items} items appear in more than one group; each counts in its latest.`,
+      no_opened: (p: NoteParams) => `${p.items} open items have no start date, so they are in no age group.`,
     } as Record<string, (p: NoteParams) => string>,
   },
 };

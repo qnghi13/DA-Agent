@@ -115,3 +115,18 @@ def test_a_million_rows_fit_in_the_query_memory_limit(runner: Runner) -> None:
 
     assert result.status == "ok", result.error
     assert result.duration_seconds < 60
+
+
+def test_balance_runs_in_the_sandbox(runner: Runner) -> None:
+    """Revenue in, a fixed 50 out per day: each branch keeps 50 a day, to the end of 2026-09-10."""
+    sql = "SELECT day, branch, amount FROM sales UNION ALL SELECT day, branch, -50 FROM sales"
+    result = runner.stats(
+        StatsRun(
+            dataset_id="shop_1", analysis="balance", sql=sql, x="day", y="amount",
+            dimensions=["branch"], as_of=dt.date(2026, 9, 10),
+        )
+    )  # fmt: skip
+
+    assert result.status == "ok", result.error
+    assert result.summary["total"] == 2 * 10 * 50
+    assert result.summary["open_items"] == 2

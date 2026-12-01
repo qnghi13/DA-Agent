@@ -1,9 +1,11 @@
-"""Fixed analyses on a query result: explain_change, trend, forecast, correlation, outliers.
+"""Fixed analyses on a query result: explain_change, trend, forecast, correlation, outliers,
+balance.
 
 See docs/adr/0051. The model names a query and its columns; this code picks the method, so a small
 model cannot choose a naive one or copy numbers in by hand. Runs inside the sandbox on the clean
 dataset, after the SQL guard in the Worker, over every row the query returns rather than the few
-the model reads. explain_change lives in da_agent.storage.change and uses the helpers here.
+the model reads. explain_change lives in da_agent.storage.change and balance in
+da_agent.storage.balance; both use the helpers here.
 """
 
 import datetime as dt
@@ -20,7 +22,7 @@ from numpy.typing import NDArray
 
 from da_agent.storage.duckdb_query import ENGINE_CONFIG, MAX_ERROR_CHARS
 
-KINDS = ("explain_change", "trend", "forecast", "correlation", "outliers")
+KINDS = ("explain_change", "trend", "forecast", "correlation", "outliers", "balance")
 MAX_INPUT_ROWS = 1_000_000
 MAX_TABLE_ROWS = 50
 MAX_HORIZON = 12
@@ -75,10 +77,15 @@ def run_stats(
     dimensions: Sequence[str] = (),
     before: tuple[dt.date, dt.date] | None = None,
     after: tuple[dt.date, dt.date] | None = None,
+    as_of: dt.date | None = None,
+    opened: str | None = None,
+    ages: Sequence[int] = (),
 ) -> dict[str, Any]:
     """Return {"kind", "summary", "table", "notes"}, or raise StatsError."""
     if kind not in KINDS:
         raise StatsError(f"kind must be one of {list(KINDS)}")
+    if kind == "balance" and as_of is None:
+        raise StatsError("balance needs as_of, the day whose end the balance is taken at")
     if kind == "explain_change":
         if before is None or after is None:
             raise StatsError("explain_change needs before and after date ranges")
@@ -96,6 +103,10 @@ def run_stats(
         return explain_change(
             frame, x, y, dimensions, before, after, data_start=data_start, data_end=data_end
         )
+    if kind == "balance" and as_of is not None:
+        from da_agent.storage.balance import balance
+
+        return balance(frame, x, y, dimensions, as_of, opened, ages)
     if kind == "correlation":
         return _correlation(frame, x, y)
     if kind == "outliers":

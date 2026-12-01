@@ -77,7 +77,7 @@ class SqlResult(BaseModel):
     duration_seconds: float = 0.0
 
 
-StatsKind = Literal["explain_change", "trend", "forecast", "correlation", "outliers"]
+StatsKind = Literal["explain_change", "trend", "forecast", "correlation", "outliers", "balance"]
 
 
 class DateSpan(BaseModel):
@@ -113,6 +113,11 @@ class StatsRun(BaseModel):
     before: DateSpan | None = None
     after: DateSpan | None = None
     periods: int = Field(default=1, ge=1, le=12)
+    # balance only (docs/design/2026-12-01-balance-analysis.md): the day whose end the balance is
+    # taken at, the column of each item's start date, and the upper limits of the age groups.
+    as_of: dt.date | None = None
+    opened: str | None = Field(default=None, max_length=200)
+    ages: list[Annotated[int, Field(ge=0, le=100_000)]] = Field(default_factory=list, max_length=5)
     # The dates the data covers, so code can leave out unfinished periods.
     data_start: dt.date | None = None
     data_end: dt.date | None = None

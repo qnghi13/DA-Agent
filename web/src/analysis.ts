@@ -17,6 +17,13 @@ export const NOTE_CODES = [
   "flat_total",
   "before_zero",
   "missing_dates",
+  "later_left_out",
+  "missing_left_out",
+  "no_item",
+  "negative_items",
+  "no_group",
+  "group_changed",
+  "no_opened",
 ] as const;
 
 const TOTAL = "(total)";
@@ -160,6 +167,12 @@ export function analysisHeadline(info: AnalysisInfo, m: Messages): string {
       });
     case "outliers":
       return m.analysis.outliersHeadline({ count: formatNumber(s.outliers, m), measure });
+    case "balance":
+      return m.analysis.balanceHeadline({
+        total: formatNumber(s.total, m),
+        items: formatNumber(s.open_items, m),
+        day: String(s.as_of ?? ""),
+      });
     default:
       return "";
   }

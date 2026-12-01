@@ -7,6 +7,8 @@ starts a sandbox. The method itself is code in da_agent.storage.stats and change
 """
 
 import datetime as dt
+import itertools
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol, get_args
 
@@ -24,6 +26,10 @@ PLAN_ANALYSES = ("none", *ANALYZE_KINDS)
 MAX_ANALYSES = 4
 MAX_DIMENSIONS = 4
 MAX_HORIZON = 12
+MAX_BALANCE_DIMENSIONS = 2
+MAX_AGES = 5
+# The bounds StatsRun enforces, checked here so the model gets a message instead of a crash.
+MAX_NAME_CHARS, MAX_AGE_DAYS = 200, 100_000
 
 CHANGE_GUIDANCE = "These are where the change happened, not why it happened; say so in the answer."
 
@@ -45,6 +51,9 @@ ANALYZE_SPEC = ToolSpec(
         "date_trunc('month', order_date). 'forecast': the next periods of y with a 95% "
         "interval; x as for trend. 'correlation': do two numeric columns x and y move "
         "together? 'outliers': which rows have an unusual y? x labels each row, such as a day. "
+        "'balance': what remains at the end of a day, such as debt still owed or stock on hand: "
+        "one row per movement, x its date, y its amount signed + when it raises the balance and "
+        "- when it lowers it, and as_of the day. "
         "Unfinished first or last periods are left out for you. Answer with the numbers it "
         "returns."
     ),
@@ -62,7 +71,11 @@ ANALYZE_SPEC = ToolSpec(
                 "type": "array",
                 "items": {"type": "string"},
                 "maxItems": MAX_DIMENSIONS,
-                "description": "explain_change only: columns of the query to split by.",
+                "description": (
+                    "explain_change: columns of the query to split by. balance: first the item "
+                    "each movement belongs to (an order, a product, a batch), then optionally the "
+                    "group items add up to (a customer)."
+                ),
             },
             "before": {
                 **_RANGE,
@@ -75,6 +88,26 @@ ANALYZE_SPEC = ToolSpec(
                 "type": "integer",
                 "description": f"forecast only: how many periods ahead, 1 to {MAX_HORIZON}.",
             },
+            "as_of": {
+                "type": "string",
+                "description": "balance only: the ISO day whose end the balance is taken at.",
+            },
+            "opened": {
+                "type": "string",
+                "description": (
+                    "balance only: the column of the date each item started, such as the order "
+                    "date, to give each open item its age."
+                ),
+            },
+            "ages": {
+                "type": "array",
+                "items": {"type": "integer"},
+                "maxItems": MAX_AGES,
+                "description": (
+                    "balance only: increasing upper limits of the age groups in days, such as "
+                    "[7, 15] for 0-7, 8-15, and over 15; needs opened."
+                ),
+            },
         },
         "required": ["kind", "sql", "x", "y"],
     },
@@ -84,7 +117,9 @@ ANALYZE_SPEC = ToolSpec(
 ANALYSIS_GUIDE = (
     "When to use analyze: to explain where a total changed between two periods "
     "(explain_change), for a trend or growth, a forecast, a correlation, or outliers, call "
-    "analyze and answer with its numbers. Do not judge these by reading rows through run_sql: "
+    "analyze and answer with its numbers. For what remains at the end of a day (debt still "
+    "owed, stock on hand, a batch left), call analyze with kind 'balance'. "
+    "Do not judge these by reading rows through run_sql: "
     "its results are cut to a few dozen rows. For a single total, count, or ranking, run_sql "
     "is enough."
 )
@@ -104,6 +139,20 @@ KIND_DIRECTIVE = (
 )
 
 
+BALANCE_DIRECTIVE = (
+    "This question asks what remains at the end of a day, such as debt still owed, stock on "
+    "hand, or a batch left: call analyze with kind 'balance' and one query that returns one row "
+    "per movement. x is its date; y is its amount, + when it raises the balance (an order's "
+    "total, goods received) and - when it lowers it (a payment, goods sold); the first "
+    "dimension is the item each movement belongs to (an order, a product, a batch); the second, "
+    "when the question adds items up by one, is the group (a customer); as_of is the day. Put "
+    "increases and decreases in one query with UNION ALL, and leave out the movements the "
+    "documents exclude. For the age of a debt, give opened, the column of each item's start "
+    "date, and ages. Answer with the numbers it returns; do arithmetic on them with run_sql if "
+    "needed."
+)
+
+
 class AnalyzeArgumentError(ValueError):
     """The analyze arguments are unusable. The message tells the model how to fix them."""
 
@@ -118,6 +167,9 @@ class AnalyzeRequest:
     before: DateSpan | None = None
     after: DateSpan | None = None
     periods: int = 1
+    as_of: dt.date | None = None
+    opened: str | None = None
+    ages: tuple[int, ...] = ()
 
 
 class StatsDataset(Protocol):
@@ -134,6 +186,9 @@ class StatsDataset(Protocol):
         before: DateSpan | None = None,
         after: DateSpan | None = None,
         periods: int = 1,
+        as_of: dt.date | None = None,
+        opened: str | None = None,
+        ages: Sequence[int] = (),
     ) -> StatsResult: ...
 
 
@@ -169,6 +224,8 @@ def parse_analyze(arguments: dict[str, Any]) -> AnalyzeRequest:
     if isinstance(periods, bool) or not isinstance(periods, int) or not 1 <= periods <= MAX_HORIZON:
         raise AnalyzeArgumentError(f"periods must be a whole number from 1 to {MAX_HORIZON}")
     request = AnalyzeRequest(kind=kind, sql=str(sql), x=str(x), y=str(y), periods=periods)
+    if kind == "balance":
+        return _parse_balance(request, arguments)
     if kind != "explain_change":
         return request
     dimensions = arguments.get("dimensions")
@@ -192,6 +249,55 @@ def parse_analyze(arguments: dict[str, Any]) -> AnalyzeRequest:
     )
 
 
+def _parse_balance(request: AnalyzeRequest, arguments: dict[str, Any]) -> AnalyzeRequest:
+    try:
+        as_of = dt.date.fromisoformat(str(arguments.get("as_of")))
+    except ValueError as error:
+        raise AnalyzeArgumentError(
+            "balance needs as_of, the ISO day whose end the balance is taken at, such as 2025-11-12"
+        ) from error
+    dimensions = arguments.get("dimensions", [])
+    if (
+        not isinstance(dimensions, list)
+        or len(dimensions) > MAX_BALANCE_DIMENSIONS
+        or not all(isinstance(name, str) and name.strip() for name in dimensions)
+    ):
+        raise AnalyzeArgumentError(
+            "for balance, dimensions lists at most 2 columns: the item each movement belongs to, "
+            "then optionally the group items add up to"
+        )
+    opened, ages = arguments.get("opened"), arguments.get("ages", [])
+    if opened is not None and not (
+        isinstance(opened, str) and opened.strip() and len(opened) <= MAX_NAME_CHARS
+    ):
+        raise AnalyzeArgumentError("opened must be the name of a column of the query")
+    if opened and not dimensions:
+        raise AnalyzeArgumentError(
+            "opened needs an item: give the item each movement belongs to as the first dimension"
+        )
+    if not isinstance(ages, list) or not all(
+        isinstance(limit, int) and not isinstance(limit, bool) and 0 <= limit <= MAX_AGE_DAYS
+        for limit in ages
+    ):
+        raise AnalyzeArgumentError("ages must list whole numbers of days, such as [7, 15]")
+    if len(ages) > MAX_AGES:
+        raise AnalyzeArgumentError(f"ages lists at most {MAX_AGES} limits")
+    if any(later <= earlier for earlier, later in itertools.pairwise(ages)):
+        raise AnalyzeArgumentError("ages must be increasing, such as [7, 15]")
+    if ages and not opened:
+        raise AnalyzeArgumentError("ages needs opened, the column of each item's start date")
+    return AnalyzeRequest(
+        kind=request.kind,
+        sql=request.sql,
+        x=request.x,
+        y=request.y,
+        dimensions=tuple(dimensions),
+        as_of=as_of,
+        opened=opened or None,
+        ages=tuple(ages),
+    )
+
+
 def request_json(request: AnalyzeRequest) -> dict[str, Any]:
     """The arguments as code read them, with ISO dates. The SQL travels separately."""
 
@@ -207,6 +313,9 @@ def request_json(request: AnalyzeRequest) -> dict[str, Any]:
         "before": shown(request.before),
         "after": shown(request.after),
         "periods": request.periods,
+        "as_of": request.as_of.isoformat() if request.as_of else None,
+        "opened": request.opened,
+        "ages": list(request.ages),
     }
 
 
@@ -283,6 +392,8 @@ def analysis_directive(kind: str) -> str:
     """What the tool loop is told when the plan names an analysis; nothing for "none"."""
     if kind == "explain_change":
         return CHANGE_DIRECTIVE
+    if kind == "balance":
+        return BALANCE_DIRECTIVE
     if kind in ANALYZE_KINDS:
         return KIND_DIRECTIVE.format(kind=kind)
     return ""

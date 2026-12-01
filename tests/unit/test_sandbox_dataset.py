@@ -389,3 +389,16 @@ def test_a_profiled_dataset_has_column_facts() -> None:
         ]
     )  # fmt: skip
     assert has_column_facts(SandboxDataset(FakeRunner(SqlResult(status="ok")), "s", report))
+
+
+def test_stats_sends_balance_arguments() -> None:
+    dataset, runner = stats_dataset(StatsResult(status="ok", kind="balance"))
+
+    dataset.stats(
+        "balance", "SELECT d, t, order_id FROM orders", "d", "t", dimensions=["order_id"],
+        as_of=dt.date(2025, 11, 12), opened="d", ages=[7, 15],
+    )  # fmt: skip
+
+    [request] = runner.stats_requests
+    assert (request.analysis, request.as_of) == ("balance", dt.date(2025, 11, 12))
+    assert (request.opened, request.ages) == ("d", [7, 15])
