@@ -32,6 +32,7 @@ from da_agent.storage.datasets import DatasetRecord, DatasetStore
 from da_agent.storage.db import connect
 from da_agent.storage.jobs import Job
 from da_agent.storage.sandbox_dataset import QueryRunner, SandboxDataset
+from da_agent.worker.insights import insights_summary
 from da_agent.worker.limits import WorkspaceBudgets
 from da_agent.worker.worker import PermanentJobError
 
@@ -189,10 +190,15 @@ class IngestHandler(_DatasetJob):
             try:
                 report = self._finish(store, record, prepared)
                 if report is not None:
-                    spec = (prepared.spec or DatasetSpec(tables=[])).model_dump(mode="json")
+                    built = prepared.spec or DatasetSpec(tables=[])
                     documents = prepared.ingest.report.documents if prepared.ingest.report else []
                     summary = _summary(prepared, report)
-                    store.mark_proposed(record.id, spec, summary, documents)
+                    summary["insights"] = insights_summary(
+                        self.runner, str(record.id), built, report
+                    )
+                    store.mark_proposed(
+                        record.id, built.model_dump(mode="json"), summary, documents
+                    )
             finally:
                 _remove_ingest(prepared)
         return {"status": prepared.status}
@@ -210,7 +216,11 @@ class BuildHandler(_DatasetJob):
             try:
                 report = self._finish(store, record, prepared)
                 if report is not None:
-                    store.mark_ready(record.id, _summary(prepared, report))
+                    summary = _summary(prepared, report)
+                    summary["insights"] = insights_summary(
+                        self.runner, str(record.id), prepared.spec or spec, report
+                    )
+                    store.mark_ready(record.id, summary)
             finally:
                 _remove_ingest(prepared)
         return {"status": prepared.status}

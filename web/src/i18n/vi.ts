@@ -542,6 +542,16 @@ export const vi: Messages = {
     mean: (value: string) => ` · trung bình ${value}`,
     noRepeats: (examples: string) => `không giá trị nào lặp lại, ví dụ ${examples}`,
   },
+  insights: {
+    title: "Điểm đáng chú ý",
+    ask: "Hỏi về điều này",
+    changeQuestion: (label: string, month: string) => `Vì sao ${label} thay đổi trong ${month}?`,
+    trendQuestion: (label: string) => `${label} thay đổi thế nào qua từng tháng?`,
+    dayQuestion: (day: string) => `Ngày ${day} có gì khác thường?`,
+    changeDetail: (dimension: string, segment: string, share: number | null) =>
+      `Chủ yếu ở ${dimension} ${segment}${share === null ? "" : ` (${share}% mức thay đổi)`}.`,
+    daysDetail: (days: string) => `Vào ${days}.`,
+  },
   suggestions: {
     generic: [
       "Tổng theo từng tháng là bao nhiêu?",

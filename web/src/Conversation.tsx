@@ -20,7 +20,7 @@ import {
   useState,
 } from "react";
 import { type AnalysisKind, type Api, ApiError, type Dataset, type RunStatus } from "./api";
-import type { FollowUp } from "./analysis";
+import { analysisHeadline, type FollowUp } from "./analysis";
 import { errorMessage } from "@/i18n/errors";
 import { useT } from "@/i18n/context";
 import { AddFilesDialog } from "./components/chat/add-files-dialog";
@@ -35,6 +35,7 @@ import { useMediaQuery } from "./hooks/use-media-query";
 import { conversationStarts, loadConversation, saveConversation } from "./memory";
 import { composerStops } from "./run";
 import { suggestQuestions } from "./suggestions";
+import { cardDetail, cardQuestion, insightCards } from "./insights";
 import { VersionReview } from "./VersionReview";
 import { addedFiles, isOlderVersion, isWaitingForUser, versionDividers } from "./versions";
 
@@ -567,6 +568,7 @@ function DesktopPanel({
 function EmptyState({ dataset, onExample }: { dataset: Dataset; onExample: (text: string) => void }) {
   const m = useT();
   const questions = useMemo(() => suggestQuestions(dataset, m), [dataset, m]);
+  const cards = useMemo(() => insightCards(dataset), [dataset]);
   return (
     <div className="flex flex-col items-center gap-6 py-16 text-center">
       <div className="flex flex-col gap-2">
@@ -575,6 +577,24 @@ function EmptyState({ dataset, onExample }: { dataset: Dataset; onExample: (text
           {m.conversation.askIntro}
         </p>
       </div>
+      {cards.length > 0 && (
+        <section aria-label={m.insights.title} className="flex w-full max-w-2xl flex-col gap-2 text-left">
+          <h3 className="text-muted-foreground text-xs font-medium tracking-wide uppercase">{m.insights.title}</h3>
+          {cards.map((card, index) => (
+            <div key={index} className="flex flex-col gap-1.5 rounded-xl border px-4 py-3">
+              <p className="text-[15px] font-medium">{analysisHeadline(card, m)}</p>
+              {cardDetail(card, m) && <p className="text-muted-foreground text-sm">{cardDetail(card, m)}</p>}
+              <button
+                type="button"
+                onClick={() => onExample(cardQuestion(card, m))}
+                className="text-primary self-start text-sm underline-offset-4 outline-none hover:underline focus-visible:underline"
+              >
+                {m.insights.ask}
+              </button>
+            </div>
+          ))}
+        </section>
+      )}
       <div className="flex flex-wrap justify-center gap-2">
         {questions.map((example) => (
           <button

@@ -9,6 +9,11 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 from da_agent.ingestion.build import BuildReport, ExcludedRule
+from da_agent.ingestion.insight_roles import (
+    InsightRolesResult,
+    propose_insight_roles,
+    roles_fit,
+)
 from da_agent.ingestion.layout_spec import LayoutSpec
 from da_agent.ingestion.propose import ProposalResult, propose_spec
 from da_agent.ingestion.propose_layout import LayoutResult, propose_layout
@@ -50,6 +55,8 @@ class PreparedDataset:
     layout: LayoutResult | None = None
     # The status step after the build (docs/design/2026-11-29-status-groups.md), when it ran.
     status_groups: StatusGroupsResult | None = None
+    # The roles step for insight cards (docs/design/2026-12-01-insight-cards.md), when it ran.
+    insight_roles: InsightRolesResult | None = None
 
 
 def _record_problems(
@@ -316,6 +323,11 @@ def _prepare(
             budget=budget, made=made,
         )  # fmt: skip
         builds.extend((spec, built) for built in made)
+    roles: InsightRolesResult | None = None
+    if status != "fallback" and chosen.status == "ok":
+        spec, roles = _add_insight_roles(
+            spec, chosen, llm, documents=documents, run_id=run_id, budget=budget
+        )
     for _, built in builds:
         if built is not chosen and built.output_dir is not None:
             shutil.rmtree(built.output_dir, ignore_errors=True)
@@ -330,7 +342,36 @@ def _prepare(
         dropped_rules=dropped,
         deduplicated=deduplicated,
         status_groups=grouped,
+        insight_roles=roles,
     )
+
+
+def _add_insight_roles(
+    spec: DatasetSpec,
+    built: BuildResult,
+    llm: LLMClient,
+    *,
+    documents: list[dict[str, str]],
+    run_id: str,
+    budget: RunBudget | None,
+) -> tuple[DatasetSpec, InsightRolesResult | None]:
+    """Name the roles insight cards use, once per spec. They do not change the build, so nothing
+    is built again. Any failure keeps the spec without roles."""
+    if built.report is None or spec.insight_roles is not None:
+        return spec, None
+    result = propose_insight_roles(built.report, documents, llm, run_id=run_id, budget=budget)
+    if result.roles is None:
+        return spec, result
+    return spec.model_copy(update={"insight_roles": result.roles}), result
+
+
+def _fitting_roles(spec: DatasetSpec, built: BuildResult | None) -> DatasetSpec:
+    """Roles that no longer name columns of the build are dropped, so cards never read them."""
+    if spec.insight_roles is None or built is None or built.report is None:
+        return spec
+    if roles_fit(spec.insight_roles, built.report):
+        return spec
+    return spec.model_copy(update={"insight_roles": None})
 
 
 def _has_status_groups(spec: DatasetSpec) -> bool:
@@ -387,15 +428,20 @@ def rebuild_dataset(
     made: list[BuildResult] = []
     try:
         prepared = _rebuild(ingested, ingested.output_dir.name, runner, spec, min_parse_rate, made)
+        if prepared.spec is not None:
+            prepared.spec = _fitting_roles(prepared.spec, prepared.build)
         if status_llm is None or prepared.build is None or prepared.spec is None:
             return prepared
         if prepared.build.status != "ok":
             return prepared
+        context = [*ingested.report.documents, *(documents or [])]
         spec, built, grouped = _add_status_groups(
             ingested.output_dir.name, prepared.spec, prepared.build, runner, status_llm,
-            documents=[*ingested.report.documents, *(documents or [])], run_id=run_id,
-            budget=budget, made=made,
+            documents=context, run_id=run_id, budget=budget, made=made,
         )  # fmt: skip
+        spec, roles = _add_insight_roles(
+            spec, built, status_llm, documents=context, run_id=run_id, budget=budget
+        )
     except BaseException:
         _remove_outputs(ingested, made)
         raise
@@ -403,6 +449,7 @@ def rebuild_dataset(
         if other is not built and other.output_dir is not None:
             shutil.rmtree(other.output_dir, ignore_errors=True)
     prepared.spec, prepared.build, prepared.status_groups = spec, built, grouped
+    prepared.insight_roles = roles
     return prepared
 
 

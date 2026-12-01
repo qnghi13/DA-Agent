@@ -130,3 +130,31 @@ def test_balance_runs_in_the_sandbox(runner: Runner) -> None:
     assert result.status == "ok", result.error
     assert result.summary["total"] == 2 * 10 * 50
     assert result.summary["open_items"] == 2
+
+
+def test_insight_cards_run_in_the_sandbox(runner: Runner) -> None:
+    """Cards from roles, through SandboxDataset and real sandboxes (docs/design 2026-12-01)."""
+    from da_agent.ingestion.build import BuildReport, ColumnBuild, TableBuild
+    from da_agent.ingestion.spec import InsightRoles, MeasureRole
+    from da_agent.storage.sandbox_dataset import SandboxDataset
+    from da_agent.worker.insights import compute_cards
+
+    columns = [
+        ColumnBuild(name="day", source="day", type="date", min_value="2026-09-01",
+                    max_value="2026-10-31"),
+        ColumnBuild(name="branch", source="branch", type="text", values=["Q1", "Q3"]),
+        ColumnBuild(name="amount", source="amount", type="money"),
+    ]  # fmt: skip
+    report = BuildReport(
+        tables=[TableBuild(name="sales", source="sales", rows=122, columns=columns)]
+    )
+    roles = InsightRoles(
+        table="sales", date="day", measure=MeasureRole(column="amount", label="revenue"),
+        dimensions=["branch"],
+    )  # fmt: skip
+
+    found = compute_cards(SandboxDataset(runner, "shop_1", report), roles, report)
+
+    [card] = [c for c in found["cards"] if c["kind"] == "explain_change"]
+    assert card["summary"]["top"]["segment"] == "Q1"
+    assert card["summary"]["change"] == pytest.approx(31 * 150 - 60 * 100)

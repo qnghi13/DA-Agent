@@ -17,5 +17,8 @@
     {"source": "amount", "name": "amount", "type": "money"}
    ]
   }
- ]
+ ],
+ "insight_roles": {"table": "orders", "date": "order_date",
+                   "measure": {"column": "amount", "label": "revenue"},
+                   "dimensions": ["branch", "category", "channel"], "counted": []}
 }

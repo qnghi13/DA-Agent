@@ -12,7 +12,7 @@ from da_agent.ingestion.report import (
     IngestReport,
     TableReport,
 )
-from da_agent.ingestion.spec import ColumnSpec, DatasetSpec, TableSpec
+from da_agent.ingestion.spec import ColumnSpec, DatasetSpec, InsightRoles, MeasureRole, TableSpec
 from da_agent.llm.client import CostLedger, LLMClient, Route
 from da_agent.llm.types import LLMRequest, LLMResponse, PermanentLLMError, Usage
 from da_agent.runner.runner import BuildResult, BuildRun, IngestResult, IngestRun
@@ -603,3 +603,80 @@ def test_a_rebuild_of_a_grouped_spec_makes_no_call(tmp_path: Path) -> None:
     rebuild_dataset("u1", runner, spec, status_llm=client, run_id="r1")
 
     assert adapter.requests == [] and len(runner.specs) == 1
+
+
+def sales_report(amount: bool = True) -> BuildReport:
+    """A sales table with a date, a branch, and an amount: an insight roles candidate."""
+    columns = [
+        ColumnBuild(name="day", source="Ngày", type="date"),
+        ColumnBuild(name="branch", source="Chi nhánh", type="text", values=["Q1", "Q3"]),
+    ]
+    if amount:
+        columns.append(ColumnBuild(name="amount", source="Tiền", type="money"))
+    else:
+        columns.append(ColumnBuild(name="qty", source="SL", type="integer"))
+    return BuildReport(tables=[TableBuild(name="orders", source="don", rows=100, columns=columns)])
+
+
+NO_GROUPS = json.dumps({"columns": []})
+ROLES_REPLY = json.dumps(
+    {"table": "orders", "date": "day", "measure": {"column": "amount", "label": "doanh thu"},
+     "dimensions": ["branch"], "counted": []}
+)  # fmt: skip
+
+
+def test_insight_roles_are_added_after_the_build(tmp_path: Path) -> None:
+    runner = FakeRunner(tmp_path, [sales_report()])
+    client, _ = llm([GOOD, NO_GROUPS, ROLES_REPLY])
+
+    prepared = prepare_dataset("u1", runner, client, run_id="r1")
+
+    assert prepared.status == "ok" and len(runner.specs) == 1
+    assert prepared.spec.insight_roles is not None
+    assert prepared.spec.insight_roles.measure.label == "doanh thu"
+    assert prepared.insight_roles is not None and prepared.insight_roles.attempts == 1
+
+
+def test_a_failed_roles_step_keeps_the_dataset(tmp_path: Path) -> None:
+    runner = FakeRunner(tmp_path, [sales_report()])
+    client, _ = llm([GOOD, NO_GROUPS, PermanentLLMError("down")])
+
+    prepared = prepare_dataset("u1", runner, client, run_id="r1")
+
+    assert prepared.status == "ok" and prepared.spec.insight_roles is None
+
+
+def roles_spec() -> DatasetSpec:
+    roles = InsightRoles(
+        table="orders", date="day", measure=MeasureRole(column="amount", label="doanh thu"),
+        dimensions=["branch"],
+    )  # fmt: skip
+    return DatasetSpec(tables=[TableSpec(source="don", name="orders")], insight_roles=roles)
+
+
+def test_a_rebuild_keeps_roles_that_fit_without_a_call(tmp_path: Path) -> None:
+    runner = FakeRunner(tmp_path, [sales_report()])
+    client, adapter = llm([NO_GROUPS])
+
+    prepared = rebuild_dataset("u1", runner, roles_spec(), status_llm=client, run_id="r1")
+
+    assert len(adapter.requests) == 1  # the status step only
+    assert prepared.spec.insight_roles == roles_spec().insight_roles
+
+
+def test_a_rebuild_drops_roles_naming_a_missing_column(tmp_path: Path) -> None:
+    runner = FakeRunner(tmp_path, [sales_report(amount=False)])
+
+    prepared = rebuild_dataset("u1", runner, roles_spec())
+
+    assert prepared.status == "ok" and prepared.spec.insight_roles is None
+
+
+def test_a_rebuild_with_a_status_model_adds_roles(tmp_path: Path) -> None:
+    runner = FakeRunner(tmp_path, [sales_report()])
+    client, _ = llm([NO_GROUPS, ROLES_REPLY])
+    spec = DatasetSpec(tables=[TableSpec(source="don", name="orders")])
+
+    prepared = rebuild_dataset("u1", runner, spec, status_llm=client, run_id="r1")
+
+    assert prepared.spec.insight_roles is not None

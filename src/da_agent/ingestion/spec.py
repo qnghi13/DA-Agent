@@ -112,6 +112,25 @@ class TableSpec(_Model):
     drop_overlap: list[OverlapDrop] = Field(default_factory=list, max_length=20)
 
 
+class MeasureRole(_Model):
+    column: Identifier = Field(pattern=IDENTIFIER_PATTERN)
+    label: str = Field(min_length=1, max_length=40)
+
+
+class InsightRoles(_Model):
+    """What insight cards are computed on: one table, its date, the measure summed over rows, the
+    columns to split by, and the status groups that count in one group column. Set by the roles
+    step or the user, never by a spec proposal (docs/design/2026-12-01-insight-cards.md)."""
+
+    table: Identifier = Field(pattern=IDENTIFIER_PATTERN)
+    date: Identifier = Field(pattern=IDENTIFIER_PATTERN)
+    measure: MeasureRole
+    dimensions: list[Identifier] = Field(default_factory=list, max_length=4)
+    counted: list[StatusLabel] = Field(default_factory=list, max_length=5)
+    # The status group column `counted` filters on (ADR 0057); a table can have more than one.
+    group_column: Identifier | None = Field(default=None, pattern=IDENTIFIER_PATTERN)
+
+
 class Relationship(_Model):
     from_table: Identifier = Field(pattern=IDENTIFIER_PATTERN)
     from_column: Identifier = Field(pattern=IDENTIFIER_PATTERN)
@@ -126,6 +145,8 @@ class DatasetSpec(_Model):
     # How raw tables were read from sheets that are not "one header row, then records". Set by
     # code from the layout stage, approved with the spec, and reused by every rebuild.
     layout: LayoutSpec | None = None
+    # Column roles for insight cards; see InsightRoles.
+    insight_roles: InsightRoles | None = None
 
 
 def check_spec(spec: DatasetSpec, report: IngestReport) -> list[str]:

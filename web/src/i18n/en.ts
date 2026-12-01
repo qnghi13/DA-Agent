@@ -576,6 +576,16 @@ export const en = {
     mean: (value: string) => ` · mean ${value}`,
     noRepeats: (examples: string) => `no value repeats, such as ${examples}`,
   },
+  insights: {
+    title: "What stands out",
+    ask: "Ask about this",
+    changeQuestion: (label: string, month: string) => `Why did ${label} change in ${month}?`,
+    trendQuestion: (label: string) => `How has ${label} moved month by month?`,
+    dayQuestion: (day: string) => `What was different on ${day}?`,
+    changeDetail: (dimension: string, segment: string, share: number | null) =>
+      `Mostly ${dimension} ${segment}${share === null ? "" : ` (${share}% of the change)`}.`,
+    daysDetail: (days: string) => `On ${days}.`,
+  },
   suggestions: {
     generic: [
       "What are the totals by month?",

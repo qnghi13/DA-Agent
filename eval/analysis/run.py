@@ -23,11 +23,13 @@ from typing import Any
 from da_agent.agent.answer import AgentResult, result_to_json
 from da_agent.agent.graph import run_graph
 from da_agent.agent.loop_types import AgentLimits, Document
+from da_agent.ingestion.build import BuildReport
 from da_agent.ingestion.spec import DatasetSpec
 from da_agent.llm.client import CostLedger, LLMClient, RunBudget
 from da_agent.llm.replay import replay_scope
 from da_agent.manifest import build_manifest
-from da_agent.storage.sandbox_dataset import SandboxDataset
+from da_agent.storage.sandbox_dataset import BUILD_REPORT, SandboxDataset
+from da_agent.worker.insights import compute_cards
 from eval.analysis.generate import DOCUMENT, QUESTIONS, SHOP, generate
 from eval.analysis.score import Score, score
 from eval.datamate.run import eval_client, eval_routes
@@ -52,6 +54,20 @@ def build(output_dir: Path, image: str, ledger: CostLedger) -> tuple[SandboxData
     if row.get("status") != "ok":
         raise RuntimeError(f"the synthetic shop did not build: {row}")
     return SandboxDataset.open(runner, output_dir / "datasets", UPLOAD), source / QUESTIONS
+
+
+def insight_cards(dataset: SandboxDataset, output_dir: Path) -> dict[str, Any]:
+    """The insight cards of the built shop, from the roles in its spec, written to insights.json
+    (docs/design/2026-12-01-insight-cards.md). No model call."""
+    spec = DatasetSpec.model_validate_json(SPEC.read_text(encoding="utf-8"))
+    report_path = output_dir / "datasets" / UPLOAD / BUILD_REPORT
+    report = BuildReport.model_validate_json(report_path.read_text(encoding="utf-8"))
+    if spec.insight_roles is None:
+        return {"cards": [], "reason": "no roles"}
+    cards = compute_cards(dataset, spec.insight_roles, report)
+    path = output_dir / "insights.json"
+    path.write_text(json.dumps(cards, ensure_ascii=False, indent=2), encoding="utf-8")
+    return cards
 
 
 def ask(
@@ -158,6 +174,8 @@ def main() -> int:
     dataset, questions_path = build(args.output_dir, args.image, ledger)
     print(f"built {UPLOAD}: {[t.name for t in dataset.describe()]}", flush=True)
     if args.build_only:
+        cards = insight_cards(dataset, args.output_dir)
+        print(f"insight cards: {[card['kind'] for card in cards['cards']]}", flush=True)
         return 0
     questions = [json.loads(line) for line in questions_path.read_text("utf-8").splitlines()]
     if args.ids:
