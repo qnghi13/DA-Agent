@@ -66,3 +66,4 @@ decision, add a new ADR and mark the old one as superseded.
 | [0059](0059-schema-facts-and-guards.md) | Column facts in the schema, and code guards for timestamp bounds and answer kinds | Accepted |
 | [0060](0060-balance-analysis.md) | A balance analysis adds signed movements up to the end of a day | Accepted |
 | [0061](0061-insight-cards.md) | Insight cards from model-named roles and code-computed analyses | Accepted |
+| [0062](0062-deep-analysis.md) | Deep analysis plans an open question into parts, each a checked run, then a report | Accepted |

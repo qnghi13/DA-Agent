@@ -341,3 +341,17 @@ with no model call.
 
 No card was wrong. The real roles step has not run yet. Running it on the synthetic shop and the 24
 dev builds costs about $0.10 (ask first).
+
+## Deep analysis on the synthetic shop (2026-12-01)
+
+`eval/analysis/deep.py`, 5 open questions, Groq `gpt-oss-20b`; expectations written before run 1
+from the planted effects; reports read by hand ([ADR 0062](../adr/0062-deep-analysis.md)).
+
+| Run | Cost | Fallback reports | Planted effect found | Wrong lead |
+|---|---|---|---|---|
+| 1 | $0.032 | 2/5 (checker gaps) | 1/5 (November: GrabFood) | 2 (October led by GrabFood from an unanswered part; partial November vs all October) |
+| 2, after fixes | $0.026 | 1/5 (`4 555 500.0`, fixed after) | 2/5 (overview, November) | 0; 2 shallow (one month instead of a trend; no branch split) |
+
+The 3 failed reports of both runs pass the current checker when replayed from the cassettes ($0).
+In the app (3 runs, $0.019), one summary claimed a rise on a quarter the data does not hold: a
+claim with no number, which the checker cannot see.
