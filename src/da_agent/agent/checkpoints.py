@@ -49,11 +49,13 @@ _THREADS_SQL = " UNION ".join(
 def delete_run_threads(
     saver: PostgresSaver, conn: psycopg.Connection[Any], run_ids: list[str]
 ) -> int:
-    """Delete the checkpoint thread of each run and of its time travel forks
-    (`fork-<run id>-<hex>`). Returns how many threads had rows."""
+    """Delete the checkpoint thread of each run, of its time travel forks
+    (`fork-<run id>-<hex>`), and of a deep run's parts (`<run id>:part-<n>`, ADR 0062). Returns
+    how many threads had rows."""
     if not run_ids:
         return 0
     forks = [f"fork-{_like_literal(run_id)}-%" for run_id in run_ids]
+    forks += [f"{_like_literal(run_id)}:part-%" for run_id in run_ids]
     with conn.cursor(row_factory=tuple_row) as cursor:
         rows = cursor.execute(_THREADS_SQL, {"runs": run_ids, "forks": forks}).fetchall()
     threads = sorted(str(row[0]) for row in rows)

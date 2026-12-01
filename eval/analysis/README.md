@@ -22,6 +22,13 @@ uv run --env-file .env python -m eval.analysis.run --routes groq:openai/gpt-oss-
     --output-dir eval/reports/analysis-1 --attempts 3        # real model calls: ask first
 ```
 
+Deep analysis (ADR 0062) on the same shop, 5 open questions read by hand, about $0.03:
+
+```bash
+uv run --env-file .env python -m eval.analysis.deep --routes groq:openai/gpt-oss-20b \
+    --output-dir eval/reports/deep-1
+```
+
 Results go to the output folder (`results.jsonl`, `metrics.json`); `eval/reports/` is gitignored.
 The exit criteria per attempt: the right kind on at least 8 of 10 analysis questions, 7 of 10
 correct, and at least 5 of 6 controls without an analysis.

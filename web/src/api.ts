@@ -315,6 +315,7 @@ export class Api {
     asOf?: string,
     conversationId?: string | null,
     analysisKind?: AnalysisKind,
+    deep = false,
   ): Promise<{ id: string }> {
     return this.request("/v1/runs", {
       method: "POST",
@@ -325,6 +326,7 @@ export class Api {
         ...(asOf ? { as_of: asOf } : {}),
         ...(conversationId ? { conversation_id: conversationId } : {}),
         ...(analysisKind ? { analysis_kind: analysisKind } : {}),
+        ...(deep ? { deep: true } : {}),
       }),
     });
   }
@@ -567,6 +569,8 @@ export interface RunResult {
   error: string | null;
   question_for_user: string | null;
   queries: QueryRecord[];
+  /** A deep run's plan, parts, and report (ADR 0062); read it with deepRecord. */
+  deep?: unknown;
 }
 
 export type VegaLiteSpec = Record<string, unknown>;
@@ -610,6 +614,8 @@ export interface Run {
   question: string;
   as_of: string;
   conversation_id: string | null;
+  /** A deep analysis run (ADR 0062): the question planned into parts, then a report. */
+  deep?: boolean;
   /** The data version it read; missing for runs from before versions, which read version 1. */
   dataset_version?: number;
   status: RunStatus;

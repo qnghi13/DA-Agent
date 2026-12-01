@@ -6,6 +6,7 @@ Needs Postgres (DA_AGENT_TEST_POSTGRES_URL).
 import dataclasses
 import threading
 from pathlib import Path
+from typing import Any
 from uuid import UUID
 
 import psycopg
@@ -106,9 +107,9 @@ def test_spending_is_counted_per_workspace(conn: psycopg.Connection, workspace: 
     assert spent_today(conn, other) == pytest.approx(0.01)
 
 
-def job_for(conn: psycopg.Connection, workspace: UUID) -> Job:
+def job_for(conn: psycopg.Connection, workspace: UUID, **payload: Any) -> Job:
     queue = JobQueue(conn)
-    queue.enqueue(workspace, "run", {})
+    queue.enqueue(workspace, "run", payload)
     job = queue.claim("w", lease_seconds=30)
     assert job is not None
     return job
@@ -129,6 +130,23 @@ def test_a_run_gets_what_is_left_of_the_day_up_to_the_run_limit(
     budget = budgets.for_job(job_for(conn, workspace))
     assert budget.max_cost_usd == pytest.approx(0.10)
     assert budget.max_total_tokens == 50_000
+
+
+def test_a_deep_run_has_its_own_money_limit_and_room_for_every_part(
+    schema: str, conn: psycopg.Connection, workspace: UUID
+) -> None:
+    """ADR 0062: plan, up to 6 parts, and the report all count under the deep job's id."""
+    assert POSTGRES_URL is not None
+    budgets = WorkspaceBudgets(
+        url=POSTGRES_URL, schema=schema, daily_usd=5.0, run_usd=0.25, run_tokens=50_000,
+        deep_usd=1.0,
+    )  # fmt: skip
+
+    deep = budgets.for_job(job_for(conn, workspace, deep=True))
+    plain = budgets.for_job(job_for(conn, workspace))
+
+    assert deep.max_cost_usd == pytest.approx(1.0) and deep.max_total_tokens == 400_000
+    assert plain.max_cost_usd == pytest.approx(0.25) and plain.max_total_tokens == 50_000
 
 
 def test_a_workspace_over_its_daily_budget_gets_no_new_model_calls(

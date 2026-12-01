@@ -38,7 +38,7 @@ from da_agent.worker.worker import (
     Worker,
     WorkerConfig,
 )
-from tests.unit.test_agent_graph import ScriptedAdapter, plan, sql, submit
+from tests.unit.test_agent_graph import ScriptedAdapter, plan, sql, submit, text
 
 URL = os.environ.get("DA_AGENT_TEST_POSTGRES_URL")
 pytestmark = [
@@ -871,3 +871,63 @@ def test_the_checkpoint_list_shows_when_each_step_was_saved(
     header, first = capsys.readouterr().out.splitlines()[:2]
     assert "saved" in header
     assert "20" in first  # the year of an ISO timestamp
+
+
+# Deep analysis (ADR 0062)
+
+DEEP_PLAN = json.dumps(
+    {"parts": [{"question": "Total revenue?"}, {"question": "Revenue of order 2?"}]}
+)
+DEEP_REPORT = json.dumps(
+    {"summary": "Revenue is 350.", "findings": [{"part": 1, "text": "Total 350."}], "caveat": ""}
+)
+
+
+def test_a_deep_run_job_answers_each_part_and_reports(
+    schema: str, conn: psycopg.Connection, workspace: UUID, dataset: SqliteDataset
+) -> None:
+    job_id = enqueue_run(conn, workspace, deep=True)
+    adapter = ScriptedAdapter(
+        [
+            *[text(DEEP_PLAN), plan(), sql(), submit("number", 350)],
+            *[plan(), sql("SELECT total FROM orders WHERE id = 2"), submit("number", 250)],
+            text(DEEP_REPORT),
+        ]
+    )
+
+    Worker(config(schema, "w1"), {"run": run_handler(adapter, dataset, schema)}).run_once()
+
+    done = job(conn, job_id, workspace)
+    assert done.status == "succeeded" and done.result is not None
+    result = result_from_json(done.result)
+    assert result.stop_reason == "answered" and result.deep is not None
+    assert [p["queries"] for p in result.deep["parts"]] == [[0, 1], [1, 2]]
+    assert result.answer is not None and "Revenue is 350." in str(result.answer.value)
+    kinds = [e.type for e in RunEvents(conn).after(job_id, workspace, after_id=0)]
+    assert kinds[0] == "deep_plan" and kinds[-2:] == ["report", "done"]
+    assert kinds.count("part_done") == 2
+
+
+def test_a_deep_run_killed_between_parts_resumes_at_the_next_part(
+    schema: str, conn: psycopg.Connection, workspace: UUID, dataset: SqliteDataset
+) -> None:
+    job_id = enqueue_run(conn, workspace, deep=True)
+    first = ScriptedAdapter([text(DEEP_PLAN), plan(), sql(), submit("number", 350), Killed()])
+    with pytest.raises(Killed):
+        Worker(config(schema, "dead"), {"run": run_handler(first, dataset, schema)}).run_once()
+    conn.execute("UPDATE jobs SET lease_until = now() - interval '1 second'")
+
+    second = ScriptedAdapter(
+        [
+            plan(),
+            sql("SELECT total FROM orders WHERE id = 2"),
+            submit("number", 250),
+            text(DEEP_REPORT),
+        ]
+    )
+    Worker(config(schema, "w2"), {"run": run_handler(second, dataset, schema)}).run_once()
+
+    done = job(conn, job_id, workspace)
+    assert done.status == "succeeded" and done.result is not None
+    assert len(second.requests) == 4  # part 2 and the report; no new plan, no part 1
+    assert len(result_from_json(done.result).queries) == 2

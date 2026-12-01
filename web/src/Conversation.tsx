@@ -4,6 +4,7 @@ import {
   CalendarDays,
   Database,
   FilePlus2,
+  Layers,
   Loader2,
   MessageSquarePlus,
   Square,
@@ -84,6 +85,9 @@ export function Conversation({
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [question, setQuestion] = useState("");
   const [asOf, setAsOf] = useState(today);
+  // Deep analysis for the next question only (ADR 0062): it costs several runs, so it is chosen
+  // each time and turns itself off after sending.
+  const [deep, setDeep] = useState(false);
   const [sending, setSending] = useState(false);
   // Each shown run's status, reported by its message; the latest one decides Send or Stop.
   const [statuses, setStatuses] = useState<Record<string, RunStatus>>({});
@@ -161,9 +165,10 @@ export function Conversation({
     setSending(true);
     setError(null);
     try {
-      const { id, conversation_id } = await askInConversation(text);
+      const { id, conversation_id } = await askInConversation(text, undefined, deep);
       setRuns((current) => [...(current ?? []), { id, conversation_id }]);
       setQuestion("");
+      setDeep(false);
     } catch (caught) {
       setError(errorMessage(caught, m));
     } finally {
@@ -217,7 +222,11 @@ export function Conversation({
     }
   }
 
-  async function askInConversation(text: string, kind?: AnalysisKind): Promise<RunRef> {
+  async function askInConversation(
+    text: string,
+    kind?: AnalysisKind,
+    deepRun = false,
+  ): Promise<RunRef> {
     let current = conversation;
     for (let attempt = 0; attempt < 2; attempt += 1) {
       if (!current) {
@@ -225,7 +234,7 @@ export function Conversation({
         rememberConversation(current);
       }
       try {
-        const { id } = await api.createRun(datasetId, text, asOf, current, kind);
+        const { id } = await api.createRun(datasetId, text, asOf, current, kind, deepRun);
         return { id, conversation_id: current };
       } catch (caught) {
         // A remembered conversation that is gone (or from another sign-in): start a new one.
@@ -382,6 +391,8 @@ export function Conversation({
           inputRef={inputRef}
           question={question}
           asOf={asOf}
+          deep={deep}
+          onDeep={setDeep}
           sending={sending}
           running={running}
           stopping={running && stopping === latestId}
@@ -615,6 +626,8 @@ function Composer({
   inputRef,
   question,
   asOf,
+  deep,
+  onDeep,
   sending,
   running,
   stopping,
@@ -630,6 +643,8 @@ function Composer({
   inputRef: React.RefObject<HTMLTextAreaElement | null>;
   question: string;
   asOf: string;
+  deep: boolean;
+  onDeep: (deep: boolean) => void;
   sending: boolean;
   running: boolean;
   stopping: boolean;
@@ -677,6 +692,22 @@ function Composer({
                   className="text-foreground bg-transparent font-mono text-xs outline-none dark:[color-scheme:dark]"
                 />
               </label>
+              <Button
+                type="button"
+                variant={deep ? "secondary" : "ghost"}
+                size="sm"
+                aria-pressed={deep}
+                title={m.deep.toggleHint}
+                onClick={() => onDeep(!deep)}
+                className={
+                  deep
+                    ? "h-8 gap-1.5 px-2 text-xs"
+                    : "text-muted-foreground h-8 gap-1.5 px-2 text-xs font-normal"
+                }
+              >
+                <Layers className="size-3.5" aria-hidden />
+                {m.deep.toggle}
+              </Button>
               {details}
             </div>
             {running ? (

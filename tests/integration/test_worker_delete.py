@@ -140,7 +140,8 @@ def _make_shop(
     csv.parent.mkdir(parents=True, exist_ok=True)
     csv.write_text("id\n1\n", encoding="utf-8")
     paths.append(csv)
-    threads = [str(run), f"fork-{run}-1a2b"]
+    # A deep run's parts have threads of their own (ADR 0062).
+    threads = [str(run), f"fork-{run}-1a2b", f"{run}:part-1", f"{run}:part-2"]
     for thread in threads:
         _put_thread(schema, thread)
     PostgresCostLedger(conn).record(

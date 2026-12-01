@@ -250,6 +250,48 @@ def test_a_question_about_a_ready_dataset_queues_a_run(
     assert "run.create" in audit_actions(conn)
 
 
+def test_a_deep_run_is_stored_with_the_datasets_roles_and_shown(
+    client: TestClient, conn: psycopg.Connection, key: str
+) -> None:
+    """ADR 0062: the roles are copied into the payload, so a resume plans with the same ones."""
+    dataset_id = ready_dataset(client, conn, key)
+    JobQueue(conn).claim("w", lease_seconds=30)  # the ingest job
+    roles = {"table": "orders", "date": "day", "measure": {"column": "total", "label": "doanh thu"}}
+    conn.execute(
+        "UPDATE datasets SET spec = jsonb_set(spec, '{insight_roles}', %s::jsonb) WHERE id = %s",
+        (json.dumps(roles), dataset_id),
+    )
+
+    response = client.post(
+        "/v1/runs",
+        headers=auth(key),
+        json={"dataset_id": dataset_id, "question": "Tình hình thế nào?", "deep": True},
+    )
+
+    assert response.status_code == 202
+    run = JobQueue(conn).claim("w", lease_seconds=30)
+    assert run is not None
+    assert (run.payload["deep"], run.payload["analysis"]) == (True, True)
+    assert run.payload["insight_roles"] == roles
+    shown = client.get(f"/v1/runs/{response.json()['id']}", headers=auth(key)).json()
+    assert shown["deep"] is True
+
+
+def test_a_deep_run_with_a_forced_kind_is_refused(
+    client: TestClient, conn: psycopg.Connection, key: str
+) -> None:
+    dataset_id = ready_dataset(client, conn, key)
+
+    response = client.post(
+        "/v1/runs",
+        headers=auth(key),
+        json={"dataset_id": dataset_id, "question": "Vì sao?", "deep": True,
+              "analysis_kind": "trend"},
+    )  # fmt: skip
+
+    assert response.status_code == 422
+
+
 def test_a_forced_analysis_kind_is_stored(
     client: TestClient, conn: psycopg.Connection, key: str
 ) -> None:

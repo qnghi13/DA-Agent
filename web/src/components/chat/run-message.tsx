@@ -13,7 +13,7 @@ import {
   X,
 } from "lucide-react";
 import { lazy, Suspense, useEffect, useReducer, useRef, useState } from "react";
-import { type Api, type Explanation, type Run, type RunStatus } from "@/api";
+import { type Api, type Explanation, type Run, type RunResult, type RunStatus } from "@/api";
 import { errorMessage } from "@/i18n/errors";
 import { useT } from "@/i18n/context";
 import type { Messages } from "@/i18n/en";
@@ -40,6 +40,8 @@ import {
 import type { SseEvent } from "@/sse";
 import { type FollowUp, evidenceAnalyses, whyChangedFollowUp } from "@/analysis";
 import { AnalysisCard } from "@/components/chat/analysis-card";
+import { DeepProgress, DeepReport } from "@/components/chat/deep-report";
+import { type DeepTrail, deepRecord, initialDeepTrail, reduceDeep } from "@/deep";
 
 // Vega is large; load it only when a chart is on screen.
 const Chart = lazy(() => import("@/Chart"));
@@ -84,15 +86,27 @@ export function RunMessage({
     undefined,
     initialTrail,
   );
+  // A deep run's parts, each with its own trail (ADR 0062); empty for other runs.
+  const [deepTrail, dispatchDeep] = useReducer(
+    (state: DeepTrail, event: SseEvent | "reset") =>
+      event === "reset" ? initialDeepTrail() : reduceDeep(state, event),
+    undefined,
+    initialDeepTrail,
+  );
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
     dispatch("reset");
+    dispatchDeep("reset");
+    const onEvent = (event: SseEvent) => {
+      dispatch(event);
+      dispatchDeep(event);
+    };
     (async () => {
       try {
         setRun(await api.getRun(runId));
-        await api.streamRunEvents(runId, dispatch, controller.signal);
+        await api.streamRunEvents(runId, onEvent, controller.signal);
         if (!controller.signal.aborted) setRun(await api.getRun(runId));
       } catch (caught) {
         if (!controller.signal.aborted) setError(errorMessage(caught, m));
@@ -142,6 +156,11 @@ export function RunMessage({
           onShowWork={(trigger) => onShowWork({ run, trail }, trigger)}
           onCorrect={onCorrect && ((trigger) => onCorrect(run, trigger))}
           onFollowUp={onFollowUp}
+        />
+      ) : run.deep ? (
+        <DeepProgress
+          deep={deepTrail}
+          queued={run.status === "queued" && deepTrail.parts.length === 0}
         />
       ) : (
         <Progress
@@ -277,10 +296,12 @@ function Answer({
 }) {
   const m = useT();
   const result = run.result;
-  const analyses = evidenceAnalyses(run);
-  const whyChanged = onFollowUp ? whyChangedFollowUp(run, m) : null;
+  const deep = deepRecord(result);
+  const analyses = deep ? [] : evidenceAnalyses(run);
+  const whyChanged = onFollowUp && !deep ? whyChangedFollowUp(run, m) : null;
   const summary = answerSummary(run.status, result, m);
-  const charts = runCharts(result?.steps ?? []);
+  // A deep run shows its charts inside each part.
+  const charts = deep ? [] : runCharts(result?.steps ?? []);
   const text = answerText(run, m);
   const [copied, setCopied] = useState(false);
   const question = result?.question_for_user ?? trail.question;
@@ -315,6 +336,12 @@ function Answer({
           <span className="font-medium">{m.chat.needsDetail}</span> {question}
           <span className="text-muted-foreground mt-1 block">{m.chat.askAgain}</span>
         </Callout>
+      ) : deep && result?.answer ? (
+        <DeepReport
+          record={deep}
+          result={result}
+          renderPart={(part) => <PartBody run={run} result={part} onFollowUp={onFollowUp} />}
+        />
       ) : result?.answer ? (
         <>
           <AnswerValue run={run} />
@@ -379,6 +406,38 @@ function Answer({
         {run.status === "succeeded" && <RunFeedbackControl api={api} run={run} />}
       </div>
     </div>
+  );
+}
+
+/** One part of a deep run: its answer, analysis cards, and charts, as a run of its own shows them. */
+function PartBody({
+  run,
+  result,
+  onFollowUp,
+}: {
+  run: Run;
+  result: RunResult;
+  onFollowUp?: (followUp: FollowUp) => void;
+}) {
+  const charts = runCharts(result.steps);
+  return (
+    <>
+      {result.answer && <AnswerValue run={{ ...run, result, explanations: undefined }} />}
+      {result.queries.map((record, index) =>
+        record.analysis ? (
+          <AnalysisCard key={index} record={record} info={record.analysis} onFollowUp={onFollowUp} />
+        ) : null,
+      )}
+      {charts.length > 0 && (
+        <Suspense fallback={<div className="bg-muted h-48 animate-pulse rounded-lg" />}>
+          <div className="flex flex-col gap-3 rounded-xl border p-4">
+            {charts.map((spec, index) => (
+              <Chart key={index} spec={spec} />
+            ))}
+          </div>
+        </Suspense>
+      )}
+    </>
   );
 }
 

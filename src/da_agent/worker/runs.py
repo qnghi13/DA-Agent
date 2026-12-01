@@ -15,13 +15,16 @@ from uuid import UUID
 import psycopg
 from langgraph.checkpoint.postgres import PostgresSaver
 from opentelemetry import trace
+from pydantic import ValidationError
 
 from da_agent.agent.answer import result_to_json
 from da_agent.agent.checkpoints import checkpoint_connection, checkpoint_version
+from da_agent.agent.deep import DEEP_SECONDS, run_deep
 from da_agent.agent.graph import run_graph
 from da_agent.agent.loop_types import AgentLimits, Document
 from da_agent.agent.stop import CANCELLED, LEASE_LOST, StopToken
 from da_agent.agent.tools import Dataset
+from da_agent.ingestion.spec import InsightRoles
 from da_agent.llm.client import LLMClient
 from da_agent.storage.dataset_versions import payload_version
 from da_agent.storage.db import connect
@@ -46,6 +49,27 @@ def graph_options(payload: dict[str, Any]) -> dict[str, Any]:
         "analysis": bool(payload.get("analysis", False)),
         "analysis_kind": payload.get("analysis_kind"),
     }
+
+
+class DeepRunNotSupported(ValueError):
+    """Time travel and golden reruns cover single runs only, not deep runs (ADR 0062)."""
+
+
+def _refuse_deep(job: Job) -> None:
+    if job.payload.get("deep"):
+        raise DeepRunNotSupported("a deep analysis run cannot be forked or rerun")
+
+
+def deep_roles(payload: dict[str, Any]) -> InsightRoles | None:
+    """The insight roles a deep run plans with, copied into its payload when it was created; a
+    payload whose roles no longer validate plans without them."""
+    data = payload.get("insight_roles")
+    if not isinstance(data, dict):
+        return None
+    try:
+        return InsightRoles.model_validate(data)
+    except ValidationError:
+        return None
 
 
 class RunHandler:
@@ -95,6 +119,7 @@ class RunHandler:
         """Run on in thread fork_id, which time travel started from one of the job's checkpoints
         (ADR 0042). Same dataset, documents, and limits as the job; costs go under fork_id. The
         job and its own thread are not written."""
+        _refuse_deep(job)
         limits, dataset, documents = self._prepare(job, fork_id)
         with checkpoint_connection(self.checkpoint_url, self.schema) as conn:
             result = run_graph(
@@ -116,6 +141,7 @@ class RunHandler:
         """Answer the job's question again with this handler's code, in this process and with no
         checkpoint (ADR 0043). Same dataset, documents, memory, and limits as the job; costs go
         under run_id. No job is created, so the rerun stays out of the user's history."""
+        _refuse_deep(job)
         limits, dataset, documents = self._prepare(job, run_id)
         result = run_graph(
             job.payload["question"],
@@ -149,26 +175,32 @@ class RunHandler:
                     return LEASE_LOST
                 return CANCELLED if queue.cancel_requested(job.id) else None
 
+            deep = bool(payload.get("deep"))
             stop = StopToken(
-                limits.max_seconds, probe=stop_asked, probe_every=self.cancel_poll_seconds
+                DEEP_SECONDS if deep else limits.max_seconds,
+                probe=stop_asked,
+                probe_every=self.cancel_poll_seconds,
             )
             saver = PostgresSaver(conn)
             saver.setup()
             self._mark_resume(saver, job, events_conn)
-            result = run_graph(
-                payload["question"],
-                as_of=payload["as_of"],
-                dataset=dataset,
-                documents=documents,
-                llm=self.llm,
-                run_id=str(job.id),
-                limits=limits,
-                checkpointer=saver,
-                **graph_options(payload),
-                on_event=lambda event: events.append(job.id, job.workspace_id, event),
-                agent_version=self.agent_version,
-                stop=stop,
-            )
+            common: dict[str, Any] = {
+                "as_of": payload["as_of"],
+                "dataset": dataset,
+                "documents": documents,
+                "llm": self.llm,
+                "run_id": str(job.id),
+                "limits": limits,
+                "checkpointer": saver,
+                "on_event": lambda event: events.append(job.id, job.workspace_id, event),
+                "agent_version": self.agent_version,
+                "stop": stop,
+            }
+            if deep:
+                # An open question in parts, each a full run (ADR 0062).
+                result = run_deep(payload["question"], roles=deep_roles(payload), **common)
+            else:
+                result = run_graph(payload["question"], **graph_options(payload), **common)
         if result.stop_reason == "llm_error":
             raise RetryableJobError("the model provider failed; the run will continue later")
         return result_to_json(result)

@@ -180,11 +180,18 @@ class RunRequest(BaseModel):
         default=None,
         description="Run this analysis whatever the plan names, as the web's buttons do.",
     )
+    deep: bool = Field(
+        default=False,
+        description="Deep analysis: plan the question into parts, answer each, then report. "
+        "Costs several runs.",
+    )
 
     @model_validator(mode="after")
     def _kind_needs_analysis(self) -> "RunRequest":
         if self.analysis_kind is not None and not self.analysis:
             raise ValueError("analysis_kind needs analysis")
+        if self.deep and self.analysis_kind is not None:
+            raise ValueError("a deep run plans its own analyses: leave analysis_kind out")
         return self
 
 
@@ -304,6 +311,7 @@ def _run_view(job: Job, trace_ui_url: str | None = None) -> dict[str, Any]:
         "question": job.payload.get("question"),
         "as_of": job.payload.get("as_of"),
         "conversation_id": job.payload.get("conversation_id"),
+        "deep": bool(job.payload.get("deep")),
         "status": job.status,
         "cancel_requested": job.cancel_requested,
         "attempts": job.attempts,
@@ -974,6 +982,12 @@ def create_run(body: RunRequest, conn: Db, caller: Caller, settings: Settings) -
         payload["conversation_id"] = conversation
     if body.analysis_kind is not None:
         payload["analysis_kind"] = body.analysis_kind
+    if body.deep:
+        # A deep run always offers analyses, and plans with the dataset's roles (ADR 0062).
+        payload |= {"deep": True, "analysis": True}
+        roles = (record.spec or {}).get("insight_roles")
+        if isinstance(roles, dict):
+            payload["insight_roles"] = roles
     with conn.transaction():
         if not lock_live_dataset(conn, caller.workspace_id, record.id):
             raise _not_found()

@@ -67,6 +67,8 @@ class AgentResult:
     queries: list[QueryRecord] = field(default_factory=list)
     # Each verify pass adds the problem kinds it found, or "passed" (see verify.Problem).
     verify_log: list[str] = field(default_factory=list)
+    # A deep run's plan, parts, and report (ADR 0062): which steps and queries each part owns.
+    deep: dict[str, Any] | None = None
 
     @property
     def charts(self) -> list[dict[str, Any]]:
@@ -183,4 +185,5 @@ def result_from_json(data: dict[str, Any]) -> AgentResult:
         question_for_user=data.get("question_for_user"),
         queries=[QueryRecord(**query) for query in data.get("queries", [])],
         verify_log=list(data.get("verify_log", [])),
+        deep=data.get("deep"),
     )

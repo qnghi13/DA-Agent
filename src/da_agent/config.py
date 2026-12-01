@@ -144,6 +144,8 @@ class Settings:
     ingest_routes: str | None = None
     daily_budget_usd: float = 5.0
     run_budget_usd: float = 0.25
+    # A deep analysis run (ADR 0062) makes several runs' worth of calls under one limit.
+    deep_run_budget_usd: float = 1.0
     # Versions one dataset may have (docs/design/2026-11-21-add-files.md, Retention).
     max_dataset_versions: int = 20
     run_max_tokens: int = 60_000
@@ -192,6 +194,9 @@ class Settings:
             ingest_routes=env.get("DA_AGENT_INGEST_ROUTES", "").strip() or None,
             daily_budget_usd=_number(env, "DA_AGENT_DAILY_BUDGET_USD", cls.daily_budget_usd),
             run_budget_usd=_number(env, "DA_AGENT_RUN_BUDGET_USD", cls.run_budget_usd),
+            deep_run_budget_usd=_number(
+                env, "DA_AGENT_DEEP_RUN_BUDGET_USD", cls.deep_run_budget_usd
+            ),
             max_dataset_versions=_count(
                 env, "DA_AGENT_MAX_DATASET_VERSIONS", cls.max_dataset_versions
             ),

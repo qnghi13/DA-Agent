@@ -43,7 +43,10 @@ class GoldenCase:
 
 
 def _golden_answer(job: Job) -> dict[str, Any] | None:
-    """The answer a golden case expects, or None when the run gave nothing to check against."""
+    """The answer a golden case expects, or None when the run gave nothing to check against. A
+    deep run makes none: golden reruns cannot rerun it (ADR 0062)."""
+    if job.payload.get("deep"):
+        return None
     result = job.result or {}
     answer = result.get("answer")
     if result.get("stop_reason") != "answered" or not isinstance(answer, dict):

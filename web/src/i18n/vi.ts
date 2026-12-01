@@ -552,6 +552,20 @@ export const vi: Messages = {
       `Chủ yếu ở ${dimension} ${segment}${share === null ? "" : ` (${share}% mức thay đổi)`}.`,
     daysDetail: (days: string) => `Vào ${days}.`,
   },
+  deep: {
+    toggle: "Phân tích sâu",
+    toggleHint:
+      "Chia câu hỏi thành vài phần, trả lời từng phần rồi viết một báo cáo ngắn. Lâu hơn và tốn bằng vài câu hỏi.",
+    planning: "Đang lập kế hoạch phân tích…",
+    reporting: "Đang viết báo cáo…",
+    part: (n: number) => `Phần ${n}`,
+    showPart: "Xem phần này",
+    hidePart: "Ẩn phần này",
+    skipped: "Chưa chạy: đã hết ngân sách hoặc thời gian trước phần này.",
+    notAnswered: "Phần này không trả lời được.",
+    fallback:
+      "Không kiểm tra được bản tóm tắt với dữ liệu, nên dưới đây là câu trả lời của từng phần như đã tìm được.",
+  },
   suggestions: {
     generic: [
       "Tổng theo từng tháng là bao nhiêu?",

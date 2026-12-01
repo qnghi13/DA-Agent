@@ -586,6 +586,20 @@ export const en = {
       `Mostly ${dimension} ${segment}${share === null ? "" : ` (${share}% of the change)`}.`,
     daysDetail: (days: string) => `On ${days}.`,
   },
+  deep: {
+    toggle: "Deep analysis",
+    toggleHint:
+      "Splits the question into a few parts, answers each, then writes a short report. Takes longer and costs several questions.",
+    planning: "Planning the analysis…",
+    reporting: "Writing the report…",
+    part: (n: number) => `Part ${n}`,
+    showPart: "Show this part",
+    hidePart: "Hide this part",
+    skipped: "Not run: the budget or time ran out before this part.",
+    notAnswered: "This part could not be answered.",
+    fallback:
+      "A written summary could not be checked against the data, so each part's answer is listed as it was found.",
+  },
   suggestions: {
     generic: [
       "What are the totals by month?",

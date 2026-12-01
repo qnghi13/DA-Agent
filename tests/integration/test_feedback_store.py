@@ -27,10 +27,12 @@ def answered(kind: str = "number", value: Any = 350) -> dict[str, Any]:
 
 
 def finished_run(
-    conn: psycopg.Connection, workspace: UUID, result: dict[str, Any] | None = None
-) -> Job:
+    conn: psycopg.Connection, workspace: UUID, result: dict[str, Any] | None = None,
+    **extra: Any,
+) -> Job:  # fmt: skip
     queue = JobQueue(conn)
     payload = {"question": "Total?", "as_of": "2026-06-28", "dataset_id": str(UUID(int=7))}
+    payload |= extra
     job_id = queue.enqueue(workspace, "run", payload)
     claimed = queue.claim("w", lease_seconds=30)
     assert claimed is not None and claimed.id == job_id
@@ -53,6 +55,18 @@ def test_a_thumbs_up_on_an_answer_makes_a_golden_case(
     assert (case.source_run_id, case.question, case.as_of) == (run.id, "Total?", "2026-06-28")
     assert case.expected == {"kind": "number", "value": 350, "reason": None}
     assert case.dataset_id == UUID(int=7)
+
+
+def test_a_thumbs_up_on_a_deep_run_makes_no_golden_case(
+    conn: psycopg.Connection, workspace: UUID
+) -> None:
+    """Golden reruns cannot rerun a deep run (ADR 0062), so its case would always error."""
+    run = finished_run(conn, workspace, answered("text", "Doanh thu 350."), deep=True)
+
+    set_feedback(conn, run, "up", [], None, "member")
+
+    assert feedback_of(conn, run.id, workspace) is not None
+    assert golden_cases(conn, workspace) == []
 
 
 def test_rating_again_keeps_one_row_and_a_thumbs_down_retires_the_case(

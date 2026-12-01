@@ -96,13 +96,14 @@ def build_worker(
     limits = {
         "agent": asdict(agent_limits), "daily_usd": settings.daily_budget_usd,
         "run_usd": settings.run_budget_usd, "run_tokens": settings.run_max_tokens,
+        "deep_usd": settings.deep_run_budget_usd,
     }  # fmt: skip
     manifest = build_manifest(routes=routes, limits=limits, env=env)
     register_version(conn, manifest.version, manifest.to_json())
     database: dict[str, Any] = {"url": settings.database_url, "schema": settings.schema}
     budgets = WorkspaceBudgets(
         **database, daily_usd=settings.daily_budget_usd, run_usd=settings.run_budget_usd,
-        run_tokens=settings.run_max_tokens,
+        run_tokens=settings.run_max_tokens, deep_usd=settings.deep_run_budget_usd,
     )  # fmt: skip
     roots = {"runner": runner, "datasets_root": settings.datasets_root}
     opener = DatasetOpener(**database, **roots)
