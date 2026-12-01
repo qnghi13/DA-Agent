@@ -1,27 +1,25 @@
 # Progress
 
-Loaded into every session; keep it under 60 lines and replace stale content. **Last updated:** 2026-11-30 (schema facts and guards)
+Loaded into every session; keep it under 60 lines and replace stale content. **Last updated:** 2026-12-01 (balance analysis)
 **Phase:** product, deeper analysis for non-technical users, in order B -> C -> D (user,
 2026-11-26): B fixed analyses (done), C insight cards, D multi-step deep analysis. The Zalo
 challenge ended 2026-11-25: its limits no longer apply; its data stays private.
 ## Next step
 - **General layouts** (ADR 0052, note 29) on `main`: dev 48/49, v2 17/17; v2 fixes (0053–0055).
+- **Balance analysis** (ADR 0060, note 33, design + plan 2026-12-01) on `main`: `analyze` kind
+  `balance`, the model gives signed movements, code adds them to the end of `as_of`, open items
+  only, groups, ages. $0: 4/4 regression misses expressed by hand. Set `balance` (30 dev
+  questions) in `splits.json`. No eval run (user, 2026-12-01): before/after on `balance` with
+  `--analysis` is open (~$0.10-0.15). Next: C (insight cards).
 - **Schema facts and guards** (ADR 0059, note 32, design + plan 2026-11-30), on `main`
   (f2ea328): distinct counts and frequent values (walk-ins) in
   the schema, a note and one send-back for `timestamp <= 'day'`, date-shaped text answers become
   `date`, a `number` answer to a "%" question is sent back once. $0: frequent 12/12 dev, 2/2 v2,
   0 false; replay of the +76 run touches 3 + 3 misses and no correct answer. No eval run
-  (user, 2026-12-01). Next: group 2: a fixed "balance as of a day" analysis (debt,
-  stock, batch; 9 misses). Audit of the +76 run's 42 misses in `docs/eval/README.md`.
-- **Spelling merges** (ADR 0056, note 30), on `main`: build merges case,
-  spaces, tone placement, unaccented names; no fuzzy. $0 checks: 24/24 dev rebuilt
-  (`eval/reports/rebuild-spellings`), 89,570 cells, no row count change; the +67 run's SQL
-  rerun: 4 wrong -> right, 0 right changed; v2 padded ids merged (orders 18,453 -> 16,563,
-  staff 680 -> 300). No eval run (user). Layer 2, value hints (ADR 0058), on `main`:
-  an empty `run_sql` with a missing text value gets the closest values; on
-  the +67 run's 57 empty queries ($0): 38 hinted, 24 name the needed value, 14 "none close", 0 wrong.
-  `regression` once after all three (2026-11-30, $0.31): +67 -> **+76** (108/32/10); 17 gained,
-  11 lost, none of the losses from a group or a hint (`docs/eval/README.md`).
+  (user, 2026-12-01). Audit of the +76 run's 42 misses in `docs/eval/README.md`.
+- **Spelling merges** (ADR 0056, note 30) and **value hints** (ADR 0058) on `main`: build merges
+  case, spaces, tones, unaccented names; an empty `run_sql` lists the closest values. With status
+  groups, `regression` +67 -> **+76** (108/32/10, 2026-11-30, $0.31; `docs/eval/README.md`).
 - **Status groups** (ADR 0057, note 31) on `main`: a model step labels transaction states,
   `<col>_group` column. Dev 115/115 values, 24/24 columns, 0/82 false; v2 16-17/17, 3/3, 0/18
   ("bom hàng" ambiguous). Agent eval: see value hints above.
@@ -40,7 +38,7 @@ challenge ended 2026-11-25: its limits no longer apply; its data stays private.
    guessed (run 97d7bc1f; a UI guardrail); `\uXXXX` escapes in SQL text (2 runs in all reports).
 ## Baselines (Groq `gpt-oss-20b`, before 559f88a): `regression` +53 (93/40/17), holdout +44.
 ## Done
-- ADRs 0001–0059, notes 01–32. Scorer 3000/3000; splits in `eval/splits/splits.json`.
+- ADRs 0001–0060, notes 01–33. Scorer 3000/3000; splits in `eval/splits/splits.json`.
 - Agent, sandbox (escape tests pass), backend over HTTP, reports; RAG cut (note 05).
   `datasets-dev/`: 24/24 ok, parse 99.98%+, exclusion precision and recall 100%.
 ## Not verified

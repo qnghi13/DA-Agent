@@ -300,3 +300,28 @@ metric definitions (ADR 0036), not to core code.
 | Timestamp note | 13 of 385 saved queries, in 3 questions | 3 of 3 | 0 |
 | Number to a percent question | 1 | 1 of 1 | 0 |
 | Text shaped as a date | 2 | 2 of 2 | 0 |
+
+## Balance analysis, $0 checks (2026-12-01)
+
+ADR 0060. No agent run has been made with this change yet.
+
+**Expressiveness:** movement queries written by hand for 4 of the 8 balance misses of the +76 run,
+run through `balance` in process on the dev builds. Each one gives the expected answer:
+
+| Question | Result |
+|---|---|
+| Customers owing at a day | match |
+| Top 3 debtors | match: ids and amounts |
+| Debt by age (0-7, 8-15, over 15) | match: all three buckets |
+| The batch nearest expiry that still has stock | match |
+
+This shows the analysis can express these questions. It does not show the model writes the queries.
+
+**Question set `balance`:**
+
+- 30 dev-shop questions from 13 shops, at most 3 per shop, none in another set.
+- About 13 on debt, 13 on stock, and 4 on batches and expiry.
+- Chosen by text: debt or stock terms, without collection or repayment terms, since those are
+  flows within a period.
+
+Next: one run before and one after on this set, graph agent with `--analysis` (ask first).
