@@ -325,3 +325,19 @@ This shows the analysis can express these questions. It does not show the model 
   flows within a period.
 
 Next: one run before and one after on this set, graph agent with `--analysis` (ask first).
+
+## Insight cards on the synthetic shop, $0 (2026-12-01)
+
+ADR 0061. Roles are written by hand in `eval/analysis/spec.json`: revenue = `amount`, split by
+branch, category, and channel, with every status counted. The build-only run computes the cards
+with no model call.
+
+| Planted effect | Card |
+|---|---|
+| October falls against September, carried by Q1 | change, -12%, Q1 leads |
+| A spike on 2026-02-21 (inside the last 365 days) | unusual days: 2026-02-21 only |
+| Drinks grow every month | none: v1 scans the total, which has no clear trend |
+| Every December sells more | none: the seasonal days score z 3.5 to 5, under the card's 6 |
+
+No card was wrong. The real roles step has not run yet. Running it on the synthetic shop and the 24
+dev builds costs about $0.10 (ask first).

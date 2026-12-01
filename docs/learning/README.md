@@ -42,3 +42,4 @@ Mỗi cột mốc có một ghi chú tiếng Việt, theo khung sau:
 | [31. Nhóm trạng thái](31-nhom-trang-thai.md) | Đưa quyết định lặp lại lên bước chuẩn bị dữ liệu, bộ nhãn cố định, bước nhỏ riêng, giữ nguyên prompt các run khác, nhãn tay viết trước |
 | [32. Sự kiện về cột và chốt chặn](32-su-kien-cot-va-chot-chan.md) | Cho agent thấy con số dữ liệu đã có, quy tắc giá trị giữ chỗ phải thử trên dữ liệu chưa thấy, nhắc thay vì sửa SQL, chốt chặn chỉ trả về một lần |
 | [33. Phân tích số dư](33-phan-tich-so-du.md) | Model chọn phát sinh, code cộng đến hết ngày, chỉ giữ mục trên 0, kiểm tra khả năng diễn đạt trước khi tốn tiền, test qua mọi ranh giới |
+| [34. Thẻ insight](34-the-insight.md) | Model gọi tên vai trò cột, code quét và xếp hạng, ngưỡng thẻ khắt khe hơn phân tích, không ai viết số ngoài code |

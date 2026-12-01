@@ -1,22 +1,24 @@
 # Progress
 
-Loaded into every session; keep it under 60 lines and replace stale content. **Last updated:** 2026-12-01 (balance analysis)
+Loaded into every session; keep it under 60 lines and replace stale content. **Last updated:** 2026-12-01 (insight cards)
 **Phase:** product, deeper analysis for non-technical users, in order B -> C -> D (user,
 2026-11-26): B fixed analyses (done), C insight cards, D multi-step deep analysis. The Zalo
 challenge ended 2026-11-25: its limits no longer apply; its data stays private.
 ## Next step
 - **General layouts** (ADR 0052, note 29) on `main`: dev 48/49, v2 17/17; v2 fixes (0053–0055).
+- **Insight cards** (ADR 0061, note 34, design + plan 2026-12-01) on `main`: a model names roles
+  once into the spec; ingest and build jobs compute up to 3 cards (monthly change, trend, unusual
+  days); the chat's empty state shows them. $0 synthetic shop: 2/2 findable planted effects, 0
+  wrong. No real roles run (user, 2026-12-01; ~$0.10 open). Rebuild the sandbox image with code.
+  Next: D (multi-step deep analysis).
 - **Balance analysis** (ADR 0060, note 33, design + plan 2026-12-01) on `main`: `analyze` kind
   `balance`, the model gives signed movements, code adds them to the end of `as_of`, open items
   only, groups, ages. $0: 4/4 regression misses expressed by hand. Set `balance` (30 dev
   questions) in `splits.json`. No eval run (user, 2026-12-01): before/after on `balance` with
   `--analysis` is open (~$0.10-0.15). Next: C (insight cards).
-- **Schema facts and guards** (ADR 0059, note 32, design + plan 2026-11-30), on `main`
-  (f2ea328): distinct counts and frequent values (walk-ins) in
-  the schema, a note and one send-back for `timestamp <= 'day'`, date-shaped text answers become
-  `date`, a `number` answer to a "%" question is sent back once. $0: frequent 12/12 dev, 2/2 v2,
-  0 false; replay of the +76 run touches 3 + 3 misses and no correct answer. No eval run
-  (user, 2026-12-01). Audit of the +76 run's 42 misses in `docs/eval/README.md`.
+- **Schema facts and guards** (ADR 0059, note 32) on `main`: distinct counts and frequent values
+  in the schema; guards for `timestamp <= 'day'` and answer kinds. $0 replay only, no eval run.
+  Audit of the +76 run's 42 misses in `docs/eval/README.md`.
 - **Spelling merges** (ADR 0056, note 30) and **value hints** (ADR 0058) on `main`: build merges
   case, spaces, tones, unaccented names; an empty `run_sql` lists the closest values. With status
   groups, `regression` +67 -> **+76** (108/32/10, 2026-11-30, $0.31; `docs/eval/README.md`).
@@ -38,7 +40,7 @@ challenge ended 2026-11-25: its limits no longer apply; its data stays private.
    guessed (run 97d7bc1f; a UI guardrail); `\uXXXX` escapes in SQL text (2 runs in all reports).
 ## Baselines (Groq `gpt-oss-20b`, before 559f88a): `regression` +53 (93/40/17), holdout +44.
 ## Done
-- ADRs 0001–0060, notes 01–33. Scorer 3000/3000; splits in `eval/splits/splits.json`.
+- ADRs 0001–0061, notes 01–34. Scorer 3000/3000; splits in `eval/splits/splits.json`.
 - Agent, sandbox (escape tests pass), backend over HTTP, reports; RAG cut (note 05).
   `datasets-dev/`: 24/24 ok, parse 99.98%+, exclusion precision and recall 100%.
 ## Not verified
