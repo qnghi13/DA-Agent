@@ -384,3 +384,36 @@ def test_cli_reports_a_bad_submission_file(tmp_path: Path) -> None:
     assert result.returncode == 1
     assert "submission.jsonl:1" in result.stderr
     assert "Traceback" not in result.stderr
+
+
+def test_compare_runs_counts_missing_as_abstained_and_lists_flips() -> None:
+    from eval.scorer.compare import compare_runs
+
+    truths = [truth("number", n, id_=f"q{n}") for n in (1, 2, 3)]
+    a = [submit("number", 1, "q1"), submit("number", 9, "q2")]  # q3 missing in a
+    b = [submit("number", 1, "q1"), submit("number", 2, "q2"), submit("number", 3, "q3")]
+
+    out = compare_runs(truths, a, b, ["q1", "q2", "q3"])
+
+    assert out["n"] == 3 and out["a"]["score"] == 0 and out["b"]["score"] == 3
+    assert out["diff"] == 3
+    assert out["flips"] == [
+        {"id": "q2", "a": "wrong", "b": "correct"},
+        {"id": "q3", "a": "abstained", "b": "correct"},
+    ]
+
+
+def test_compare_runs_scores_only_the_given_ids() -> None:
+    from eval.scorer.compare import compare_runs
+
+    truths = [truth("number", n, id_=f"q{n}") for n in (1, 2)]
+    out = compare_runs(truths, [submit("number", 9, "q2")], [submit("number", 9, "q2")], ["q1"])
+
+    assert out["n"] == 1 and out["a"]["abstained"] == 1 and out["flips"] == []
+
+
+def test_compare_runs_refuses_an_id_without_an_answer() -> None:
+    from eval.scorer.compare import compare_runs
+
+    with pytest.raises(ValueError, match="q7"):
+        compare_runs([truth("number", 1)], [], [], ["q7"])

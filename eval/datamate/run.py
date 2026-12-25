@@ -11,6 +11,8 @@ With --datasets-dir, every shop is a prepared clean dataset and SQL runs in the 
 --agent graph runs the LangGraph workflow (ADR 0013); --checkpoint-url keeps its checkpoints in
 Postgres, so a killed run continues each unfinished question where it stopped.
 --agent oneshot runs the text-to-SQL baseline: one query, then an answer (ADR 0048).
+--question-text replaces the texts of some selected questions by id, for a text ablation such as
+normalized questions (docs/design/2026-12-23-vietnorm-eval.md); everything else stays the same.
 
 The run never reads answers.jsonl. Scoring happens afterwards in a separate scorer process.
 """
@@ -165,6 +167,13 @@ def eval_manifest(args: argparse.Namespace, routes: list[Route]) -> dict[str, An
             if args.metrics_file
             else None
         ),
+        # Replaced question texts change what the model reads, so two text arms never share a
+        # version (or resume each other's answers).
+        "question_text": (
+            fingerprint(_question_texts(question_text))
+            if (question_text := getattr(args, "question_text", None))
+            else None
+        ),
     }
     return build_manifest(routes=routes, limits=limits, env=os.environ).to_json()
 
@@ -250,6 +259,33 @@ def all_questions(
     if touched:
         raise ValueError(f"{data_dir} holds training holdout shops: {touched}")
     return _filter(questions, limit, shops)
+
+
+def _question_texts(path: Path) -> dict[str, str]:
+    texts: dict[str, str] = {}
+    for row in load_jsonl(path):
+        id_, text = row.get("id"), row.get("question")
+        if not isinstance(id_, str) or not id_:
+            raise ValueError(f"{path}: a row has no id")
+        if id_ in texts:
+            raise ValueError(f"{path}: duplicate id {id_}")
+        if not isinstance(text, str) or not text.strip():
+            raise ValueError(f"{path}: {id_} has no question text")
+        texts[id_] = text
+    return texts
+
+
+def apply_question_text(questions: list[dict[str, Any]], path: Path) -> list[dict[str, Any]]:
+    """The questions with the texts of a JSONL of {id, question} in place of theirs. Ids, shops,
+    and dates stay the selected questions', so set and holdout checks still hold. An id that is not
+    among the selected questions is an error, so a file for another set cannot pass silently."""
+    texts = _question_texts(path)
+    unknown = sorted(set(texts) - {row["id"] for row in questions})
+    if unknown:
+        raise ValueError(f"{path}: ids not in the selected questions: {unknown[:5]}")
+    return [
+        {**row, "question": texts[row["id"]]} if row["id"] in texts else row for row in questions
+    ]
 
 
 def _filter(
@@ -600,6 +636,11 @@ def main() -> int:
     parser.add_argument("--record-content", action="store_true", help="store prompts in traces")
     parser.add_argument("--no-score", action="store_true")
     parser.add_argument(
+        "--question-text",
+        type=Path,
+        help="JSONL of {id, question}: replaces texts of the selected set, for text ablations",
+    )
+    parser.add_argument(
         "--datasets-dir",
         type=Path,
         help="prepared datasets, queried in the sandbox; without it, pos.sqlite runs in process",
@@ -661,6 +702,8 @@ def main() -> int:
                 args.data_dir, args.splits, args.question_set, args.limit, args.shops,
                 holdout=args.holdout, ids=args.ids,
             )  # fmt: skip
+        if args.question_text:
+            questions = apply_question_text(questions, args.question_text)
         config = RunConfig(
             output_dir=args.output_dir,
             max_iterations=args.max_iterations,

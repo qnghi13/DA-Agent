@@ -21,6 +21,7 @@ from eval.datamate.adapter import (
 )
 from eval.datamate.run import (
     RunConfig,
+    apply_question_text,
     eval_routes,
     load_metrics,
     run_questions,
@@ -836,10 +837,13 @@ def test_graph_checkpoints_carry_the_manifest_version(data_dir: Path, tmp_path: 
     assert checkpoint_version(saver, thread_id(output, question["id"])) == (True, "abc123def456")
 
 
-def _manifest_args(metrics_file: Path | None) -> argparse.Namespace:
+def _manifest_args(
+    metrics_file: Path | None, question_text: Path | None = None
+) -> argparse.Namespace:
     return argparse.Namespace(
         max_tokens_per_question=60000, max_iterations=10, max_total_tokens=None,
         agent="graph", report=False, metrics_file=metrics_file, max_seconds=300.0,
+        question_text=question_text,
     )  # fmt: skip
 
 
@@ -1109,3 +1113,70 @@ def test_analysis_flag_needs_the_graph_agent(
 
     assert stop.value.code == 2
     assert "--agent graph" in capsys.readouterr().err
+
+
+def _texts(path: Path, rows: list[dict]) -> Path:
+    path.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows))
+    return path
+
+
+def test_question_text_replaces_only_the_text_of_matching_ids(
+    data_dir: Path, splits: Path, tmp_path: Path
+) -> None:
+    texts = _texts(tmp_path / "t.jsonl", [{"id": "q1", "question": "doanh thu", "raw": "x"}])
+    questions = select_questions(data_dir, splits, "good")
+
+    out = apply_question_text(questions, texts)
+
+    assert [q["id"] for q in out] == ["q1", "q2"]
+    assert out[0]["question"] == "doanh thu"
+    assert {k: v for k, v in out[0].items() if k != "question"} == {
+        k: v for k, v in questions[0].items() if k != "question"
+    }
+    assert out[1] == questions[1]
+    assert questions[0]["question"] != "doanh thu"
+
+
+def test_question_text_refuses_ids_outside_the_selection(
+    data_dir: Path, splits: Path, tmp_path: Path
+) -> None:
+    texts = _texts(tmp_path / "t.jsonl", [{"id": "q9", "question": "x"}])
+    with pytest.raises(ValueError, match="q9"):
+        apply_question_text(select_questions(data_dir, splits, "good"), texts)
+
+
+@pytest.mark.parametrize(
+    ("rows", "match"),
+    [
+        ([{"id": "q1", "question": "a"}, {"id": "q1", "question": "b"}], "duplicate"),
+        ([{"id": "q1", "question": ""}], "q1"),
+        ([{"id": "q1"}], "q1"),
+    ],
+)
+def test_question_text_refuses_duplicate_or_empty_rows(
+    data_dir: Path, splits: Path, tmp_path: Path, rows: list[dict], match: str
+) -> None:
+    texts = _texts(tmp_path / "t.jsonl", rows)
+    with pytest.raises(ValueError, match=match):
+        apply_question_text(select_questions(data_dir, splits, "good"), texts)
+
+
+def test_the_eval_version_follows_question_text(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from da_agent.llm.factory import build_routes
+    from eval.datamate.run import eval_manifest
+
+    monkeypatch.setattr("da_agent.manifest.REPO_ROOT", tmp_path / "no-git")
+    monkeypatch.setenv("DA_AGENT_GIT_SHA", "abc")
+    rows = [{"id": "q1", "question": "doanh thu"}]
+    first = _texts(tmp_path / "a.jsonl", rows)
+    renamed = _texts(tmp_path / "b.jsonl", [{**rows[0], "raw": "ignored"}])
+    edited = _texts(tmp_path / "c.jsonl", [{"id": "q1", "question": "doanh số"}])
+    routes = build_routes("ollama:m", {})
+
+    version = eval_manifest(_manifest_args(None, first), routes)["version"]
+
+    assert eval_manifest(_manifest_args(None, renamed), routes)["version"] == version
+    assert eval_manifest(_manifest_args(None, edited), routes)["version"] != version
+    assert eval_manifest(_manifest_args(None), routes)["version"] != version
