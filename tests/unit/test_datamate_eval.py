@@ -1180,3 +1180,17 @@ def test_the_eval_version_follows_question_text(
     assert eval_manifest(_manifest_args(None, renamed), routes)["version"] == version
     assert eval_manifest(_manifest_args(None, edited), routes)["version"] != version
     assert eval_manifest(_manifest_args(None), routes)["version"] != version
+
+
+def test_run_writes_submissions_with_the_given_writer(data_dir: Path, tmp_path: Path) -> None:
+    output = tmp_path / "out"
+    llm, ledger, _ = make_llm([answer(1)])
+    questions = read_jsonl(data_dir / "questions.jsonl")[:1]
+
+    def writer(id_: str, result: AgentResult) -> dict:
+        assert result.answer is not None
+        return {"id": id_, "kind": result.answer.kind, "value": result.answer.value}
+
+    run_questions(questions, data_dir, llm, ledger, RunConfig(output), submission_fn=writer)
+
+    assert read_jsonl(output / "submission.jsonl") == [{"id": "q1", "kind": "number", "value": 1}]

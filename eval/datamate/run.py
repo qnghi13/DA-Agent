@@ -34,6 +34,7 @@ from typing import Any, Literal
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
 
+from da_agent.agent.answer import AgentResult
 from da_agent.agent.checkpoints import postgres_checkpointer
 from da_agent.agent.graph import run_graph
 from da_agent.agent.loop import AgentLimits, run_agent
@@ -352,6 +353,7 @@ def run_questions(
     sleep: Callable[[float], None] = time.sleep,
     open_shop_fn: Callable[[str], ShopContext] | None = None,
     checkpointer: BaseCheckpointSaver | None = None,
+    submission_fn: Callable[[str, AgentResult], dict[str, Any]] = to_submission,
 ) -> dict[str, Any]:
     """Run questions, saving after each one so that a later run can resume.
 
@@ -359,14 +361,15 @@ def run_questions(
     With the graph agent and a checkpointer, a question cut off by a killed run continues where it
     stopped. With config.workers above one, that many questions run at the same time, which a
     local model server needs to be used well; limits are checked before each question starts, so
-    questions already running may pass them."""
+    questions already running may pass them. submission_fn writes each submission line; another
+    benchmark keeps other fields, such as the answer's reason."""
     if config.reports and config.agent != "graph":
         raise ValueError("reports need the graph agent (--agent graph)")
     if config.workers > 1 and open_shop_fn is None:
         raise ValueError("workers above one need prepared datasets (--datasets-dir)")
     opener = open_shop_fn or (lambda shop_id: open_shop(data_dir, shop_id))
     config.output_dir.mkdir(parents=True, exist_ok=True)
-    run = _Run(questions, llm, ledger, config, sleep, opener, checkpointer)
+    run = _Run(questions, llm, ledger, config, sleep, opener, checkpointer, submission_fn)
     started = time.monotonic()
     if config.workers == 1:
         run.work()
@@ -410,8 +413,10 @@ class _Run:
         sleep: Callable[[float], None],
         opener: Callable[[str], ShopContext],
         checkpointer: BaseCheckpointSaver | None,
+        submission_fn: Callable[[str, AgentResult], dict[str, Any]] = to_submission,
     ) -> None:
         self.llm, self.ledger, self.config = llm, ledger, config
+        self.submission_fn = submission_fn
         self.sleep, self.opener, self.checkpointer = sleep, opener, checkpointer
         self.submission_path = config.output_dir / "submission.jsonl"
         self.results_path = config.output_dir / "results.jsonl"
@@ -551,7 +556,7 @@ class _Run:
             (reports_dir / f"{id_}.html").write_text(page, encoding="utf-8")
         with self.lock:
             self.consecutive_failures = 0
-            _append_jsonl(self.submission_path, to_submission(id_, result))
+            _append_jsonl(self.submission_path, self.submission_fn(id_, result))
             _append_jsonl(self.results_path, row)
             self.results.append(row)
         if config.delay_seconds:

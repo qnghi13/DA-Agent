@@ -191,9 +191,10 @@ measurement; the standard eval reads no memory and is unchanged.
 
 - One model, one run per set. Run-to-run variance of `gpt-oss-20b` is several points on 30
   questions.
-- The benchmark covers one domain. The ingestion pipeline was also checked on 5 synthetic
-  uploads (a clinic, English headers, clean names, note rows, totals above the data) for row
-  exclusion only, without answer scoring.
+- DataMate covers one domain. The ingestion pipeline was also checked on 5 synthetic uploads (a
+  clinic, English headers, clean names, note rows, totals above the data) for row exclusion only,
+  without answer scoring. A second benchmark in other domains is
+  [InfiAgent-DABench](#infiagent-dabench-a-second-benchmark-2026-12-23).
 - The first holdout launch pointed at the wrong datasets directory, so every shop failed to open
   and no question ran: no model call, and no change before the real run. The eval runner now
   fails such a run instead of scoring it.
@@ -355,3 +356,132 @@ from the planted effects; reports read by hand ([ADR 0062](../adr/0062-deep-anal
 The 3 failed reports of both runs pass the current checker when replayed from the cassettes ($0).
 In the app (3 runs, $0.019), one summary claimed a rise on a quarter the data does not hold: a
 claim with no number, which the checker cannot see.
+
+## InfiAgent-DABench, a second benchmark (2026-12-23)
+
+Every score above comes from one domain: Vietnamese shop sales. To see how the unchanged agent
+does on data it was never built for, it ran once on the 257 validation questions of
+[InfiAgent-DABench](https://github.com/InfiAgent/InfiAgent) (ICML 2024). The benchmark has 52
+English CSV files from public GitHub repositories, covering finance, health, demographics, energy,
+transport, science, and more. Code is in `eval/dabench/`
+([ADR 0063](../adr/0063-dabench-second-benchmark.md)). The data is CC BY-NC 4.0, so it is
+downloaded, not committed: no rows, questions, or answers are in the repository.
+
+**Settings.**
+
+| Setting | Value |
+|---|---|
+| Source | InfiAgent commit `3d6c4a7`; question and label files pinned by sha256 |
+| Agent | LangGraph graph, `--analysis` on (the API default). The DataMate headline runs had it off. |
+| Model | Groq `openai/gpt-oss-20b`, default per-question limits, one run |
+| Manifest | `56ac14b1aed6`, code `8e36f56` plus the uncommitted eval package |
+| Uploads | the generic pipeline (spec proposal, build, checks), with no benchmark-specific description |
+| Reformat | version 1: one call per answered question turns the agent's answer into `@name[value]` lines. It sees no data and no label. |
+| Scoring | `eval/dabench/score.py`, a reimplementation of the benchmark's rules: exact string match, or floats within 1e-6 |
+
+**Split.** Before any result was seen, the questions were split by CSV file (seed 20261223) into
+dev (26 files, 118 questions) and test (26 files, 139 questions). Later work tunes on dev only.
+Test results leave the scorer only as aggregates, and test traces are never read.
+
+**Headline: accuracy by question** (every sub-answer right, as the leaderboard uses). Every
+question counts: a question with no answer, a stopped run, or an `unanswerable` is not correct.
+
+| Set | Questions | Correct | Accuracy | 95% Wilson interval | Answered | Accuracy on answered |
+|---|---|---|---|---|---|---|
+| all | 257 | 100 | **38.9%** | 33.2–45.0% | 175 | 57.1% |
+| dev | 118 | 49 | 41.5% | 33.0–50.6% | 75 | 65.3% |
+| test | 139 | 51 | 36.7% | 29.1–45.0% | 100 | 51.0% |
+
+Proportional by sub-question is 42.8%, and accuracy by sub-question 39.0% (all).
+
+**Parity.** The benchmark's own `eval_closed_form.py` gives 57.14% on the same responses. That
+equals our "accuracy on answered": the official script drops the 82 empty responses from its
+denominator. The honest figure is 38.9%, and 57.1% is the figure computed the leaderboard's way.
+
+**Next to the paper's leaderboard.**
+
+| System | Accuracy by question |
+|---|---|
+| gpt-4-0613 | 78.99 |
+| gpt-3.5-turbo-0613 | 60.70 |
+| qwen-72b-chat | 59.92 |
+| daagent-7b (fine-tuned for this benchmark) | 51.36 |
+| claude-2.1 | 47.47 |
+| **DA-Agent, gpt-oss-20b, every question counts** | **38.91** |
+| mistral-7b-instruct-v0.2 (best general 7B) | 38.67 |
+
+The comparison is loose:
+- **Tools.** The paper's agents run Python in a sandbox. DA-Agent has SQL on DuckDB and its fixed
+  analyses, so it cannot run a normality test or train a model.
+- **Model and date.** `gpt-oss-20b` (2025, a mixture of experts with about 3.6B active
+  parameters) is not a 2023 model.
+- **Reformat.** The paper's reformat step uses gpt-3.5-turbo-16k at temperature 0.2. Ours uses
+  the agent's own model at temperature 0. The paper reports that dropping the reformat step costs
+  gpt-4 about 6 points.
+- **Data.** The paper's agents read each CSV directly. Here, every file first goes through
+  ingestion, which types columns, parses dates, and drops duplicate rows.
+- **Runs.** One run. Run-to-run noise on DataMate was about 3 points on 30 questions.
+
+**By concept and level** (all 257; a question counts in each of its concepts):
+
+| Concept | Questions | Accuracy |
+|---|---|---|
+| Correlation Analysis | 72 | 47% |
+| Summary Statistics | 90 | 44% |
+| Outlier Detection | 35 | 40% |
+| Feature Engineering | 50 | 38% |
+| Comprehensive Data Preprocessing | 45 | 31% |
+| Distribution Analysis | 64 | 17% |
+| Machine Learning | 19 | 0% |
+
+By level: easy 52% (82 questions), medium 45% (87), hard 20% (88).
+
+**Misses** (157 in all; 69 dev, 88 test):
+
+| Kind | all | dev | test | Meaning |
+|---|---|---|---|---|
+| no answer | 74 | 38 | 36 | the agent abstained, said `unanswerable`, or stopped |
+| value | 66 | 22 | 44 | a value differed from the label |
+| format | 15 | 8 | 7 | an answer name was missing from the reformatted response |
+| reformat | 2 | 1 | 1 | the raw value, rounded to the label's decimals, was right |
+
+Stop reasons over all 257 questions: answered 216, unverified 17, invalid tool call 10, iteration
+limit 7, no tool call 3, unreadable values 3, budget 1. No provider failures.
+
+**Hidden columns.** Ingestion marked one column in one file as personal data. No question names
+it.
+
+**Cost and latency.**
+- The agent cost $0.327 (1,578 calls, 4.2M tokens), and the reformat $0.011 (183 calls).
+  That is $0.0013 per question.
+- Preparing the 52 uploads cost $0.085, and a 10-question smoke run $0.019. The whole project
+  cost $0.442.
+- Latency per question: mean 12.9 s, median 10.5 s, p90 24 s, max 72 s.
+- Wall time was 28 minutes with 2 workers.
+
+**Dev audit by cause** (dev traces only). Of the 69 dev misses:
+- **38 no answer.**
+  - 17 `unanswerable`. About 9 need a test the agent lacks, such as Shapiro-Wilk,
+    Kolmogorov-Smirnov, or a kernel density estimate. 3 hit a date column that ingestion left
+    NULL.
+  - 21 with no answer at all: unverified 9, invalid tool call 5, iteration limit 4, other 3.
+- **22 value, 8 format, 1 reformat.**
+
+The value misses led to two ingestion faults. Both affect any user who uploads such a file:
+- **Numbers with three decimals read as thousands.** A value shaped like `12.345` was parsed
+  with the Vietnamese thousands rule and became 12345, while `12.34` in the same column stayed
+  12.34. The rule works value by value, not per column.
+  - All 66 numeric columns that hold such values were misread, in 21 of 52 files (11 dev, 10
+    test).
+  - On dev, files with a misread column scored 17/56 (30%), with 16 value misses. The others
+    scored 32/62 (52%), with 6 value misses. The files differ in other ways too, so this gap is
+    not proof of cause. It is the first fix to try.
+- **Date formats left unparsed.** 11 of 52 files have a date or datetime column with values
+  left NULL. Examples of the formats: `Mar 05, 2016`, `09-May-2003`, `7-Sep-18`, ISO 8601 with
+  `Z`, unix seconds, `1998-06`.
+- **Exact duplicate rows dropped.** Ingestion dropped duplicate rows in 2 files. This moved a
+  mean in the second decimal, compared with statistics over the raw file.
+
+**Harness defect.** Reformat version 1 capped its output at 256 tokens, which is too little for a
+reasoning model. 8 answered questions got an empty response. Version 1 stays frozen for these
+numbers. A later version is scored on dev, or its test number is labelled a re-run.
