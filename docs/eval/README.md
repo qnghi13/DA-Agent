@@ -405,6 +405,7 @@ denominator. The honest figure is 38.9%, and 57.1% is the figure computed the le
 | gpt-4-0613 | 78.99 |
 | gpt-3.5-turbo-0613 | 60.70 |
 | qwen-72b-chat | 59.92 |
+| **DA-Agent after per-column reading, re-run with reformat v2 ([below](#numbers-and-dates-read-per-column-dabench-re-run-2026-12-26))** | **56.80** |
 | daagent-7b (fine-tuned for this benchmark) | 51.36 |
 | claude-2.1 | 47.47 |
 | **DA-Agent, gpt-oss-20b, every question counts** | **38.91** |
@@ -485,3 +486,91 @@ The value misses led to two ingestion faults. Both affect any user who uploads s
 **Harness defect.** Reformat version 1 capped its output at 256 tokens, which is too little for a
 reasoning model. 8 answered questions got an empty response. Version 1 stays frozen for these
 numbers. A later version is scored on dev, or its test number is labelled a re-run.
+
+## Numbers and dates read per column, DABench re-run (2026-12-26)
+
+The first DABench run found two ingestion faults (above). Both are fixed by inferring the reading
+of each column from all of its values
+([ADR 0064](../adr/0064-column-locale.md), [design](../design/2026-12-25-column-locale.md)):
+- **Numbers.** A column proves its decimal mark with values that can be read one way only:
+  `18.27`, `1,234,567`, or `0.125` prove `.`, and `2,5` or `1.350.000` prove `,`. A column with
+  no evidence borrows the mark the other columns of the dataset agree on.
+- **The old Vietnamese rule stays for** a conflict, a value shaped like a local price (`22.000`
+  or `49.900`, a group of three ending in zero), and a value with a local suffix (`49.900đ`,
+  `25k`).
+- **Dates.** English month names, ISO with `Z` or an offset, and year-month are always accepted.
+  The day and month order comes from values over 12. A date column whose values are all unix
+  seconds is read as such.
+
+The spec, the profile, and every prompt are unchanged, so the stored specs rebuild at $0.
+
+**$0 rebuilds from the saved specs, old code against new code** (`eval/ingestion/compare_builds.py`):
+
+| Data | Columns | Values changed | Number columns misread (x.yyy) | Files with an unparsed date column |
+|---|---|---|---|---|
+| DataMate dev shops (24) | 1,180 | **0** | — | — |
+| DABench dev files (26) | 252 | 41,450 | 38 -> 10 | 8 -> 2 |
+| DABench test files (26) | 274 | 17,942 | 28 -> 0 | 2 -> 0 |
+
+- **What is still misread (dev).**
+  - 9 columns of one file write fixed three-decimal floats, such as `27.450` and `2.000`. These
+    look like local prices, so the old rule stays.
+  - One more column is read right but typed `money` by the spec, which rounds to whole numbers.
+- **Dates still unparsed.** Two date columns use forms outside the design: a trailing `_TAI`
+  and an `A.D.` prefix.
+- **Vietnamese shops.** 52 Vietnamese number columns now read with `.` as the decimal mark, for
+  example exports written like `12,500.0000`, and no value changed.
+- **Dev only.** The rule that a leading-zero group such as `0.125` proves a decimal mark was
+  found on dev.
+- **Fixes from the final review.**
+  - Without the fixes, `49.900đ` and `49.900` next to a decimal column would have read as 49.9.
+  - Cell-by-cell parsing made date columns 10–60x slower.
+  - Quantities such as `2.5 kg` gave no evidence.
+- **After the fixes.** The table above is for the final code. The Vietnamese rebuild is still 0
+  changed, and the test files' build is unchanged. On dev, 4 columns of the fixed-decimal file
+  went back to the old reading.
+
+**Reformat version 2.** The output cap was raised from 256 to 2048 tokens. Rescoring run 1's
+answers with v2 separates its effect from the ingestion fix.
+
+**Agent runs.** Same settings as run 1 (graph, `--analysis`, Groq `gpt-oss-20b`, 2 workers), on
+the rebuilt datasets, with the same agent prompt (`f2dd6f1c64e07294`) and manifest
+`b486a4d22c8c`. Dev ran first, and test ran once after it. The test number is a re-run, because
+the reformat version changed. Test results are aggregates only.
+
+The runs used the build from before the review fixes:
+- **Test:** the test files' data is identical under the final code, so the test result stands.
+- **Dev:** 3 dev questions name the 4 columns that changed back, and 2 of them were right in
+  run 2. Under the final code, dev would likely be 67 rather than 69.
+
+| Set | Run 1, reformat v1 | Run 1, reformat v2 | **Run 2: per-column reading, reformat v2** | 95% Wilson interval (run 2) |
+|---|---|---|---|---|
+| dev (118) | 49 (41.5%) | 53 (44.9%) | **69 (58.5%)** | 49.5–67.0% |
+| test (139) | 51 (36.7%) | 54 (38.8%) | **77 (55.4%)** | 47.1–63.4% |
+| all (257) | 100 (38.9%) | 107 (41.6%) | **146 (56.8%)** | 50.7–62.7% |
+
+- **Where the gain comes from.**
+  - The reformat accounts for +7 of the +46 questions.
+  - The ingestion fix accounts for +39: +16 on dev and +23 on test.
+  - On dev, files the fix touched (80 questions) went +20 / −4. The other files (38 questions)
+    did not change on a single question.
+  - The 4 dev losses come from a date order that is now used where the label follows file
+    order (1), an invalid tool call (1), and last-decimal differences (2). None is a misread.
+- **Accuracy on answered** (the official script's figure) is 76.4% (146/191).
+- **Misses on test.** No answer 34, value 24, format 3, reformat 1. Run 1 had value 44 and no
+  answer 36.
+- **By concept on test.**
+  - Correlation rose from 17 to 28 of 42, Summary Statistics from 21 to 31 of 51, and Feature
+    Engineering from 12 to 18 of 34.
+  - Distribution rose from 7 to 12 of 36. Machine Learning stays at 0 of 8.
+- **The paper's leaderboard.** 56.8% now sits between gemini-pro (56.42, not in the table above)
+  and gpt-3.5-turbo-0613 (60.70). Test alone (55.4%) is the cleaner comparison, since rules were
+  tuned on dev. The protocol differences above still apply.
+- **One run per set.** On dev, the flip pattern (gains only on touched files, no change
+  elsewhere) is stronger evidence than the size of the gain.
+- **Cost.**
+  - Agent: $0.134 on dev and $0.173 on test.
+  - Reformat v2: $0.023 over four passes.
+  - Total: $0.330.
+  - Latency per question fell from 12.9 s to 8.3–8.5 s on average, because fewer questions
+    fight NULL columns.

@@ -9,13 +9,25 @@ copied to `_excluded`, so nothing is dropped silently.
 """
 
 import itertools
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Literal
 
 import duckdb
 from pydantic import BaseModel, Field
 
+from da_agent.ingestion.locale import (
+    NUMBER_EVIDENCE_SQL,
+    THREE_PART_DATE,
+    UNIX_SECONDS,
+    DateEvidence,
+    DateReading,
+    NumberEvidence,
+    NumberReading,
+    dataset_readings,
+    date_reading,
+    effective_formats,
+)
 from da_agent.ingestion.raw import slug
 from da_agent.ingestion.report import IngestReport, RowShape, TableReport
 from da_agent.ingestion.spec import (
@@ -53,12 +65,38 @@ MAX_KNOWN_VALUES, MAX_KNOWN_VALUE_CHARS = 12, 60
 MAX_KEY_SIZE, KEY_SEARCH_COLUMNS = 2, 40
 DEFAULT_TRUE = ("true", "1", "yes", "y", "x", "có", "co", "đúng", "dung", "rồi")
 DEFAULT_FALSE = ("false", "0", "no", "n", "không", "khong", "sai", "chưa")
+# Column types read by number_sql, whose decimal mark the column's values decide.
+NUMBER_TYPES = ("number", "integer", "money", "quantity")
 ISO_FORMATS = ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%d")
 DATE_FORMATS = {
     "dmy": ("%d/%m/%Y %H:%M:%S", "%d/%m/%Y %H:%M", "%d/%m/%Y", "%d-%m-%Y", "%d.%m.%Y", "%d/%m/%y"),
     "mdy": ("%m/%d/%Y %H:%M:%S", "%m/%d/%Y %H:%M", "%m/%d/%Y", "%m-%d-%Y"),
     "ymd": ("%Y/%m/%d %H:%M:%S", "%Y/%m/%d", "%Y.%m.%d"),
 }
+# Forms that cannot be read two ways, accepted in every date column whatever the spec chose:
+# fractional seconds, a trailing Z, English month names, and year with month. Two-digit years come
+# before four-digit ones, so 1-Apr-17 is 2017, not the year 17.
+_ENGLISH_DAYS = (
+    "%b %d, %Y", "%B %d, %Y", "%b %d %Y", "%B %d %Y",
+    "%d-%b-%y", "%d-%b-%Y", "%d %b %Y", "%d %B %Y",
+)  # fmt: skip
+_CLOCKS = ("", " %H:%M:%S", " %H:%M", " %I:%M:%S %p", " %I:%M %p")
+ALWAYS_FORMATS = (
+    "%Y-%m-%dT%H:%M:%SZ",
+    "%Y-%m-%dT%H:%M:%S.%fZ",
+    "%Y-%m-%dT%H:%M:%S.%f",
+    "%Y-%m-%d %H:%M:%S.%f",
+    *(day + clock for day in _ENGLISH_DAYS for clock in _CLOCKS),
+    "%Y-%m",
+    "%Y/%m",
+)
+# ISO with an offset, converted to UTC: the clean table holds naive timestamps.
+OFFSET_FORMATS = (
+    "%Y-%m-%dT%H:%M:%S%z",
+    "%Y-%m-%dT%H:%M:%S.%f%z",
+    "%Y-%m-%d %H:%M:%S%z",
+    "%Y-%m-%d %H:%M:%S.%f%z",
+)
 VI_TEXT_DATE = r"^(\d{1,2})\s+(thg|tháng)\s*(\d{1,2}),?\s+(\d{4})$"
 # Rows of such a shape that equal the sum of at least this many record values above them are
 # proven subtotals, and code excludes them whatever the spec's rules say (ADR 0029). One value is
@@ -113,6 +151,9 @@ class ColumnBuild(BaseModel):
         description="The largest groups of spellings code merged into one value (ADR 0056).",
     )
     spelling_rows: int = Field(default=0, description="Cells rewritten by every spelling merge.")
+    reading: NumberReading | DateReading | None = Field(
+        default=None, description="How code read the column's values (locale.py)."
+    )
     status_groups: dict[str, str] = Field(
         default_factory=dict, description="Value -> label of a status column, from the spec."
     )
@@ -201,11 +242,12 @@ class BuildReport(BaseModel):
     tables: list[TableBuild] = Field(default_factory=list)
 
 
-def _timestamp(text: str, formats: list[str]) -> str:
-    """ISO, Excel serial numbers, and "1 thg 1 2025" are unambiguous, so they are always accepted.
+def _timestamp(text: str, formats: list[str], unix: bool = False) -> str:
+    """ISO (with fractions, Z, or an offset, read as UTC), English month names, year with month,
+    Excel serial numbers, and "1 thg 1 2025" are unambiguous, so they are always accepted.
     The spec chooses between day-first and month-first, and allows day/month without a year,
     which takes its year from the sheet or file name, as in "T04_2025"."""
-    value = f"trim({text})"
+    value = f"regexp_replace(trim({text}), '\\s+', ' ', 'g')"
     patterns = list(ISO_FORMATS)
     for name in formats:
         patterns.extend(DATE_FORMATS.get(name, ()))
@@ -224,6 +266,20 @@ def _timestamp(text: str, formats: list[str]) -> str:
         month = f"TRY_CAST(regexp_extract({value}, {lit(day_month)}, 2) AS INTEGER)"
         year = "TRY_CAST(regexp_extract(_source, '((19|20)\\d{2})', 1) AS INTEGER)"
         parts.append(f"CAST(try(make_date({year}, {month}, {day})) AS TIMESTAMP)")
+    # Last, so the forms above keep their reading. %Y also takes one digit, so "2/1" would be
+    # February of year 2 as year/month: only four-digit years are kept.
+    always = f"try_strptime({value}, [{', '.join(lit(p) for p in ALWAYS_FORMATS)}])"
+    offsets = ", ".join(lit(p) for p in OFFSET_FORMATS)
+    offset = f"CAST(timezone('UTC', try_strptime({value}, [{offsets}])) AS TIMESTAMP)"
+    stamps = [always, offset]
+    if unix:  # only when every value of the column is unix time (locale.date_reading)
+        seconds = (
+            f"TRY_CAST({value} AS BIGINT) / CASE WHEN length({value}) = 13 THEN 1000 ELSE 1 END"
+        )
+        stamps.append(f"CAST(timezone('UTC', to_timestamp({seconds})) AS TIMESTAMP)")
+    for stamp in stamps:
+        # One evaluation per value: a CASE that repeats the stamp parses every value twice.
+        parts.append(f"list_filter([{stamp}], lambda s: year(s) BETWEEN 1000 AND 9999)[1]")
     return f"COALESCE({', '.join(parts)})"
 
 
@@ -231,24 +287,37 @@ def _vi_date_part(value: str, group: int) -> str:
     return f"TRY_CAST(regexp_extract(lower({value}), {lit(VI_TEXT_DATE)}, {group}) AS INTEGER)"
 
 
-def parse_expression(column: ColumnSpec, raw: str) -> str:
-    """SQL that turns one raw text column into the spec's type, or NULL when it cannot."""
+def _leading_number(text: str) -> str:
+    """SQL for the number a quantity starts with: 2.5 in "2.5 kg"."""
+    return f"regexp_extract(trim({text}), '^(-?\\d+(?:[.,]\\d+)?)', 1)"
+
+
+def parse_expression(
+    column: ColumnSpec, raw: str, reading: NumberReading | DateReading | None = None
+) -> str:
+    """SQL that turns one raw text column into the spec's type, or NULL when it cannot. A
+    reading the column's values proved (locale.py) sets how numbers are read."""
     text = q(raw)
     kind = column.type
+    mark = reading.decimal_mark if isinstance(reading, NumberReading) else None
     if kind == "text":
         return text
     if kind == "number":
-        return number_sql(text)
+        return number_sql(text, mark)
     if kind in ("integer", "money"):
-        number = number_sql(text)
+        number = number_sql(text, mark)
         if kind == "money":
             return f"CAST(round({number}) AS BIGINT)"
         return f"CASE WHEN {number} = floor({number}) THEN CAST({number} AS BIGINT) END"
     if kind == "quantity":
-        leading = f"regexp_extract(trim({text}), '^(-?\\d+(?:[.,]\\d+)?)', 1)"
-        return number_sql(f"NULLIF({leading}, '')")
+        leading = _leading_number(text)
+        return number_sql(f"NULLIF({leading}, '')", mark)
     if kind in ("date", "datetime"):
-        stamp = _timestamp(text, list(column.date_formats))
+        formats: list[str] = list(column.date_formats)
+        unix = False
+        if isinstance(reading, DateReading):
+            formats, unix = effective_formats(formats, reading), reading.unix
+        stamp = _timestamp(text, formats, unix)
         return f"CAST({stamp} AS DATE)" if kind == "date" else stamp
     true_values = [v.lower() for v in column.true_values] or list(DEFAULT_TRUE)
     value = f"lower(trim({text}))"
@@ -316,6 +385,7 @@ def build(
     tables = _with_missing_tables(spec, report)
     with duckdb.connect(str(out_dir / CLEAN_DATABASE)) as connection:
         connection.execute(f"ATTACH {lit(str(raw_database))} AS raw (READ_ONLY)")
+        readings = _number_readings(connection, tables, raw_columns, sensitive)
         connection.execute(
             f"CREATE TABLE {QUARANTINE} (table_name VARCHAR, column_name VARCHAR, "
             "_source VARCHAR, _row BIGINT, raw_value VARCHAR)"
@@ -336,6 +406,7 @@ def build(
                         sensitive[table.source],
                         raw_reports[table.source],
                         new_sources,
+                        readings.get(table.source, {}),
                     )
                 )
             except duckdb.Error as error:
@@ -359,6 +430,107 @@ def _with_missing_tables(spec: DatasetSpec, report: IngestReport) -> list[TableS
     return tables
 
 
+def _number_readings(
+    connection: duckdb.DuckDBPyConnection,
+    tables: list[TableSpec],
+    raw_columns: Mapping[str, list[str]],
+    sensitive: Mapping[str, set[str]],
+) -> dict[str, dict[str, NumberReading]]:
+    """The decimal mark of every visible number column, by raw table and column source. Marks are
+    decided over the whole dataset, so a column of only 12.345 values can borrow the mark the
+    other columns prove (locale.dataset_readings)."""
+    evidence: dict[tuple[str, str], NumberEvidence] = {}
+    for table in tables:
+        present = set(raw_columns.get(table.source, []))
+        columns = [
+            (c.source, c.type)
+            for c in table.columns
+            if c.type in NUMBER_TYPES
+            and c.source in present
+            and not c.sensitive
+            and c.source not in sensitive.get(table.source, set())
+        ]
+        for source, found in _number_evidence(connection, table.source, columns).items():
+            evidence[(table.source, source)] = found
+    readings: dict[str, dict[str, NumberReading]] = {}
+    for (table_source, source), reading in dataset_readings(evidence).items():
+        readings.setdefault(table_source, {})[source] = reading
+    return readings
+
+
+def _number_evidence(
+    connection: duckdb.DuckDBPyConnection, table: str, columns: list[tuple[str, str]]
+) -> dict[str, NumberEvidence]:
+    """Counts of values that prove a decimal mark, in one pass over the raw table, over the text
+    parse_expression reads: the leading number of a quantity. A table that cannot be read gives no
+    evidence, and its build reports the error."""
+    typed = dict(columns)
+    if not typed:
+        return {}
+    values = {
+        c: _leading_number(q(c)) if kind == "quantity" else f"trim({q(c)})"
+        for c, kind in typed.items()
+    }
+    parts = [
+        f"count(*) FILTER (WHERE regexp_full_match({values[c]}, {lit(pattern)}))"
+        for c in typed
+        for pattern in NUMBER_EVIDENCE_SQL.values()
+    ]
+    try:
+        row = connection.execute(f"SELECT {', '.join(parts)} FROM raw.{q(table)}").fetchone()
+    except duckdb.Error:
+        return {}
+    if row is None:
+        return {}
+    names = list(NUMBER_EVIDENCE_SQL)
+    width = len(names)
+    return {
+        c: NumberEvidence(**dict(zip(names, row[i * width : (i + 1) * width], strict=True)))
+        for i, c in enumerate(typed)
+    }
+
+
+def _date_readings(
+    connection: duckdb.DuckDBPyConnection, stage: str, columns: list[ColumnSpec]
+) -> dict[str, DateReading]:
+    """The day and month order and unix time each date column's values prove, in one pass over
+    the stage rows (locale.date_reading)."""
+    dates = [c for c in columns if c.type in ("date", "datetime")]
+    if not dates:
+        return {}
+    low, high = UNIX_SECONDS
+    parts: list[str] = []
+    for column in dates:
+        value = f"trim({q(column.source)})"
+        filled = f"{value} <> '' AND NOT {dashes_sql(q(column.source))}"
+        pattern = lit(THREE_PART_DATE)
+        first = f"TRY_CAST(regexp_extract({value}, {pattern}, 1) AS INTEGER)"
+        second = f"TRY_CAST(regexp_extract({value}, {pattern}, 2) AS INTEGER)"
+        unix = (
+            f"(regexp_full_match({value}, '\\d{{10}}') "
+            f"AND TRY_CAST({value} AS BIGINT) BETWEEN {low} AND {high}) "
+            f"OR (regexp_full_match({value}, '\\d{{13}}') "
+            f"AND TRY_CAST({value} AS BIGINT) BETWEEN {low * 1000} AND {high * 1000})"
+        )
+        parts += [
+            f"count(*) FILTER (WHERE {first} BETWEEN 13 AND 31)",
+            f"count(*) FILTER (WHERE {second} BETWEEN 13 AND 31)",
+            f"count(*) FILTER (WHERE {filled} AND ({unix}))",
+            f"count(*) FILTER (WHERE {filled})",
+        ]
+    row = connection.execute(f"SELECT {', '.join(parts)} FROM {q(stage)}").fetchone()
+    if row is None:
+        return {}
+    readings: dict[str, DateReading] = {}
+    for i, column in enumerate(dates):
+        day_first, month_first, unix_count, non_blank = row[i * 4 : (i + 1) * 4]
+        evidence = DateEvidence(
+            day_first=day_first, month_first=month_first, unix=unix_count, non_blank=non_blank
+        )
+        readings[column.source] = date_reading(evidence, list(column.date_formats))
+    return readings
+
+
 def _unique(base: str, taken: set[str]) -> str:
     base = base if base[:1].isalpha() else f"t_{base}"
     name, suffix = base, 2
@@ -374,7 +546,9 @@ def _build_table(
     sensitive: set[str],
     raw_report: TableReport,
     new_sources: tuple[str, ...] = (),
+    readings: Mapping[str, NumberReading] | None = None,
 ) -> TableBuild:
+    column_readings: dict[str, NumberReading | DateReading] = dict(readings or {})
     new = _new_condition(new_sources)
     specs = {c.source: c for c in table.columns}
     hidden = sorted(s for s in raw_columns if s in sensitive or (s in specs and specs[s].sensitive))
@@ -444,10 +618,13 @@ def _build_table(
         )
         connection.execute(f"DROP TABLE {q(stage)}")
         connection.execute(f"ALTER TABLE {q(deduped)} RENAME TO {q(stage)}")
+    column_readings.update(_date_readings(connection, stage, columns))
     groups = _group_names(columns)
     selected: list[str] = []
     for c in columns:
-        selected.append(f"{parse_expression(c, c.source)} AS {q(c.name)}")
+        selected.append(
+            f"{parse_expression(c, c.source, column_readings.get(c.source))} AS {q(c.name)}"
+        )
         if c.source in groups:
             selected.append(f"{_group_expression(c)} AS {q(groups[c.source])}")
     connection.execute(
@@ -498,7 +675,9 @@ def _build_table(
     if report.duplicate_rows:
         report.duplicate_key = _distinct_row_key(connection, table.name, names)
     for column in columns:
-        checked = _check_column(connection, table.name, stage, column)
+        checked = _check_column(
+            connection, table.name, stage, column, reading=column_readings.get(column.source)
+        )
         if column.type == "text":
             checked.values = _known_values(connection, table.name, column.name)
             merges = spellings.get(column.source, [])
@@ -517,7 +696,15 @@ def _build_table(
     if new_sources:
         report.new_rows = _scalar(connection, f"SELECT count(*) FROM {q(stage)} WHERE {new}")
         report.new_columns = [
-            _check_column(connection, table.name, stage, c, scope=new, quarantine=False)
+            _check_column(
+                connection,
+                table.name,
+                stage,
+                c,
+                scope=new,
+                quarantine=False,
+                reading=column_readings.get(c.source),
+            )
             for c in columns
         ]
         report.overlaps += _date_overlaps(connection, table.name, columns, new_sources)
@@ -1052,10 +1239,11 @@ def _check_column(
     column: ColumnSpec,
     scope: str = "true",
     quarantine: bool = True,
+    reading: NumberReading | DateReading | None = None,
 ) -> ColumnBuild:
     """Parse stats over the stage rows matching scope. Only the whole-table check writes the
     quarantine, so a second pass over the new rows does not repeat its rows."""
-    report = ColumnBuild(name=column.name, source=column.source, type=column.type)
+    report = ColumnBuild(name=column.name, source=column.source, type=column.type, reading=reading)
     raw = q(column.source)
     non_blank = f"{scope} AND {raw} IS NOT NULL AND trim({raw}) <> ''"
     if column.type != "text":
@@ -1064,7 +1252,7 @@ def _check_column(
     if column.type == "text":
         report.parsed = report.non_blank
         return report
-    failed = f"{non_blank} AND ({parse_expression(column, column.source)}) IS NULL"
+    failed = f"{non_blank} AND ({parse_expression(column, column.source, reading)}) IS NULL"
     if quarantine:
         connection.execute(
             f"INSERT INTO {QUARANTINE} SELECT {lit(table)}, {lit(column.name)}, _source, __row, "

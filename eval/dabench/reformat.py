@@ -25,7 +25,9 @@ from eval.dabench.download import DABENCH_DIR
 from eval.dabench.splits import load_questions
 from eval.scorer.scoring import load_jsonl
 
-REFORMAT_VERSION = 1
+# v1 capped output at 256 tokens, which a reasoning model can spend before answering (8 empty
+# responses in the first run). v2 allows 2048. A version change makes a test number a re-run.
+REFORMAT_VERSION = 2
 _NAME = re.compile(r"@(\w+)\[")
 NO_VALUE_KINDS = (None, "unanswerable")
 
@@ -78,7 +80,7 @@ def reformat_one(llm: LLMClient, format_text: str, answer: dict[str, Any], run_i
     if answer.get("kind") in NO_VALUE_KINDS:
         return ""
     messages = reformat_messages(format_text, answer_names(format_text), answer)
-    request = LLMRequest(messages=messages, temperature=0.0, max_output_tokens=256)
+    request = LLMRequest(messages=messages, temperature=0.0, max_output_tokens=2048)
     return (llm.complete(request, run_id=run_id).content or "").strip()
 
 

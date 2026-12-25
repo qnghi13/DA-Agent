@@ -484,3 +484,13 @@ def test_test_ids_never_appear_in_details_or_score_file(tmp_path: Path) -> None:
 def test_an_empty_reformat_of_a_right_raw_value_is_a_reformat_miss() -> None:
     # The agent's raw value equals the label, but the reformat call returned nothing.
     assert dabench_score.miss_kind([["n", "25"]], "", {"kind": "number", "value": 25}) == "reformat"
+
+
+def test_reformat_v2_allows_room_for_reasoning() -> None:
+    """v1 capped output at 256 tokens: a reasoning model spent them all and answered nothing."""
+    llm, adapter = _llm(["@a[1]"])
+
+    dabench_reformat.reformat_one(llm, "@a[v]", {"kind": "number", "value": 1, "reason": ""}, "x")
+
+    assert adapter.requests[0].max_output_tokens == 2048
+    assert dabench_reformat.REFORMAT_VERSION == 2

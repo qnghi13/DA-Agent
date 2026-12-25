@@ -1,36 +1,31 @@
 # Progress
 
-Loaded into every session; keep it under 60 lines and replace stale content. **Last updated:** 2026-12-01 (deep analysis)
-**Phase:** product, deeper analysis for non-technical users, in order B -> C -> D (user,
-2026-11-26): B fixed analyses, C insight cards, D deep analysis, all built. The Zalo
+Loaded into every session; keep it under 60 lines and replace stale content. **Last updated:** 2026-12-26 (column locale)
+**Phase:** measuring generality (user, 2026-12-23): a public benchmark in other domains, then fix
+what it finds. Built before: B fixed analyses, C insight cards, D deep analysis. The Zalo
 challenge ended 2026-11-25: its limits no longer apply; its data stays private.
 ## Next step
-- **Deep analysis** (ADR 0062, note 35, design + plan 2026-12-01) on `feat/deep-analysis`: a
-  composer toggle; plan 1-6 parts, each a full checked run on its own thread, then a report whose
-  numbers code traces to the parts (fallback: each part's answer). Real runs ($0.077 in all,
-  `docs/eval/README.md`): run 2 found 2/5 planted effects, 0 wrong leads; claims without numbers
-  are unchecked. Seen working in the app (images rebuilt from the branch).
-- **Insight cards** (ADR 0061, note 34) on `main`: roles named once into the spec; up to 3 cards
-  in the chat's empty state. $0 synthetic shop 2/2 planted effects, 0 wrong. No real roles run
-  (~$0.10 open). Rebuild the sandbox image with code.
-- **Balance analysis** (ADR 0060, note 33, design + plan 2026-12-01) on `main`: `analyze` kind
-  `balance`, the model gives signed movements, code adds them to the end of `as_of`, open items
-  only, groups, ages. $0: 4/4 regression misses expressed by hand. Set `balance` (30 dev
-  questions) in `splits.json`. No eval run: before/after on `balance` with `--analysis` (~$0.12).
-- **Schema facts and guards** (ADR 0059, note 32) on `main`: distinct counts and frequent values
-  in the schema; guards for `timestamp <= 'day'` and answer kinds. $0 replay only, no eval run.
-  Audit of the +76 run's 42 misses in `docs/eval/README.md`.
-- **Spelling merges** (ADR 0056, note 30) and **value hints** (ADR 0058) on `main`: build merges
-  case, spaces, tones, unaccented names; an empty `run_sql` lists the closest values. With status
-  groups, `regression` +67 -> **+76** (108/32/10, 2026-11-30, $0.31; `docs/eval/README.md`).
-- **Status groups** (ADR 0057, note 31) on `main`: a model step labels transaction states,
-  `<col>_group` column. Dev 115/115 values, 24/24 columns, 0/82 false; v2 16-17/17, 3/3, 0/18
-  ("bom hàng" ambiguous). Agent eval: see value hints above.
-- **Analysis tools B** (ADR 0051, note 28, design + plan 2026-11-26) on `main`: `analyze` with
-  explain_change, trend, forecast, correlation, outliers in the sandbox; card, "Vì sao thay đổi?".
-  Checked in the running app ($0.006). Eval ($0.042, 3 attempts): right kind 8/10 each,
-  correct 6/8/7 of 10, controls 6/6 without analysis. `smoke` graph +17 off vs +14 on ($0.13,
-  one run each: noise). Open: the eval's ambiguous drinks question; the model misses branch.
+- Branch `feat/column-locale` (from `main` at 8e36f56), committed, not pushed or merged: three
+  commits, VietNorm eval -> DABench -> column locale.
+- **Column locale** (ADR 0064, note 37, design + plan 2026-12-25): final review done, its 4 fixes
+  in. Code infers each column's decimal mark and date order from all values; English dates, ISO
+  `Z`, unix time. $0 rebuilds: DataMate dev 0/1,180 columns changed; DABench misread columns
+  66 -> 10, unparsed date files 10 -> 2. DABench re-run (reformat v2): dev 53 -> 69/118 (~67
+  under final code), test 54 -> 77/139, all **56.8%** (146/257, 50.7–62.7%), $0.330. Sandbox
+  images `:locale`, `:locale-base` are local. Open: review finding #5 (rebuild flags reading
+  changes) as its own task.
+- **InfiAgent-DABench** (ADR 0063, note 36): `eval/dabench/`, split by file (dev 118 / test 139,
+  test aggregates only). Run 1: 38.9% (100/257), $0.442; 57.1% on answered = official script
+  (parity). Reports in `docs/eval/README.md`.
+- VietNorm question normalization: measured, dropped (11/83 changed questions changed meaning).
+  Its tooling (`--question-text`, `eval/scorer/compare.py`) is committed for later text ablations.
+- **Deep analysis** (ADR 0062, note 35) on `feat/deep-analysis`: plan 1-6 parts, each a checked
+  run, then a report whose numbers code traces to the parts. Run 2 found 2/5 planted effects.
+- On `main`: insight cards (0061; no real roles run, ~$0.10 open), balance analysis (0060; no
+  eval run, ~$0.12 open), schema facts and guards (0059), spelling merges (0056), value hints
+  (0058), status groups (0057): `regression` +67 -> **+76** (2026-11-30, $0.31).
+- **Analysis tools B** (ADR 0051, note 28) on `main`: `analyze` kinds; eval right kind 8/10,
+  correct 6-8/10. `smoke` +17 off vs +14 on (one run each: noise). The model misses branch.
 - On `main`: garbled tool calls (ADR 0049, +61 -> +67), dataset deletion (0050), Vietnamese UI
   (0046), answer language by code (0047), add files (0045).
 0. Metric definitions (ADR 0036, note 16): eval +1 -> +7; other readings removed (ADR 0037).
@@ -40,7 +35,7 @@ challenge ended 2026-11-25: its limits no longer apply; its data stays private.
    guessed (run 97d7bc1f; a UI guardrail); `\uXXXX` escapes in SQL text (2 runs in all reports).
 ## Baselines (Groq `gpt-oss-20b`, before 559f88a): `regression` +53 (93/40/17), holdout +44.
 ## Done
-- ADRs 0001–0062, notes 01–35. Scorer 3000/3000; splits in `eval/splits/splits.json`.
+- ADRs 0001–0064, notes 01–37. Scorer 3000/3000; splits in `eval/splits/splits.json`.
 - Agent, sandbox (escape tests pass), backend over HTTP, reports; RAG cut (note 05).
   `datasets-dev/`: 24/24 ok, parse 99.98%+, exclusion precision and recall 100%.
 ## Not verified
@@ -51,7 +46,7 @@ challenge ended 2026-11-25: its limits no longer apply; its data stays private.
 ## Waiting on the user
 - No rows, questions, rulebook, or answers in any commit or image (organiser rules). When the
   challenge ends: delete `train/`, `eval/reports/`, and Docker volumes with eval data.
-## Spend so far: about $4.96 (agent runs $3.86, spec proposals $0.61, layouts $0.26, demos $0.08, deep $0.08, status groups $0.06).
+## Spend so far: about $5.73 (agent runs $3.86, DABench $0.77, spec proposals $0.61, layouts $0.26, demos $0.08, deep $0.08, status groups $0.06).
 - Open: Vietnamese chart requests drew a chart in 1 of 3 Groq runs (`make_chart` text is English).
 ## Watch out
 - 30 questions on Groq cost about $0.05–0.10, and results vary run to run: compare totals.

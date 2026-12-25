@@ -2,6 +2,8 @@
 # literals through lit(); tests cover hostile column names and values.
 """SQL helpers shared by raw profiling and the clean build: quoting and local number parsing."""
 
+from da_agent.ingestion.locale import Mark
+
 
 def q(identifier: str) -> str:
     return '"' + identifier.replace('"', '""') + '"'
@@ -14,13 +16,17 @@ def lit(value: str) -> str:
 SHORTHAND = r"^(-?)(\d+)(tr|triệu|k)(\d{1,3})$"
 
 
-def number_sql(text: str) -> str:
+def number_sql(text: str, decimal_mark: Mark | None = None) -> str:
     """SQL for a DOUBLE from local number text: 22,000 / 1.350.000 / 25000k / 578.000đ / 1.5tr.
 
     Without a suffix, groups of three digits mean thousands whatever the separator, so 22,000 can
     never become 22, and one separator without three digits after it is a decimal point: 2,5.
     Before a suffix, one separator is always a decimal point: 151,036tr is 151.036 million.
     Shorthand such as 1tr270 (1,270,000), 1k5 (1,500), and -2tr250 (a refund) is read too.
+
+    A decimal_mark the column's values proved (da_agent.ingestion.locale) replaces the guess for
+    values without a suffix: with ".", 12.345 is twelve point three four five and commas group
+    thousands; with ",", dots group thousands. Suffixes and shorthand read the same either way.
     """
     compact = f"regexp_replace(lower(trim({text})), '\\s+', '', 'g')"
     bare = f"regexp_replace({compact}, '(vnđ|vnd|đồng|đ)$', '')"
@@ -31,7 +37,7 @@ def number_sql(text: str) -> str:
     digits = f"regexp_replace({bare}, '(k|nghìn|ngàn|tr|triệu)$', '')"
     # With a suffix, one separator is a decimal point: 151,036tr is 151.036 million.
     suffixed = f"({multiplier}) > 1 AND regexp_matches({digits}, '^-?\\d+[.,]\\d+$')"
-    normal = (
+    default = (
         f"CASE WHEN {suffixed} THEN replace({digits}, ',', '.') "
         f"WHEN regexp_matches({digits}, '^-?\\d{{1,3}}(,\\d{{3}})+(\\.\\d+)?$') "
         f"THEN replace({digits}, ',', '') "
@@ -40,6 +46,21 @@ def number_sql(text: str) -> str:
         f"WHEN regexp_matches({digits}, '^-?\\d+[.,]\\d+$') THEN replace({digits}, ',', '.') "
         f"ELSE {digits} END"
     )
+    normal = default
+    if decimal_mark is not None:
+        if decimal_mark == ".":
+            valid = r"^-?(\d{1,3}(,\d{3})+|\d+)(\.\d+)?$"
+            unsuffixed = f"replace({digits}, ',', '')"
+        else:
+            valid = r"^-?(\d{1,3}(\.\d{3})+|\d+)(,\d+)?$"
+            unsuffixed = f"replace(replace({digits}, '.', ''), ',', '.')"
+        # A currency suffix (49.900đ) is Vietnamese whatever the column's mark.
+        normal = (
+            f"CASE WHEN {bare} <> {compact} THEN ({default}) "
+            f"WHEN {suffixed} THEN replace({digits}, ',', '.') "
+            f"WHEN regexp_matches({digits}, {lit(valid)}) THEN {unsuffixed} "
+            f"ELSE {digits} END"
+        )
     sign = f"CASE WHEN regexp_extract({bare}, {lit(SHORTHAND)}, 1) = '-' THEN -1 ELSE 1 END"
     major = f"TRY_CAST(regexp_extract({bare}, {lit(SHORTHAND)}, 2) AS DOUBLE)"
     unit = f"regexp_extract({bare}, {lit(SHORTHAND)}, 3)"

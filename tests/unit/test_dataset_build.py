@@ -8,6 +8,7 @@ import duckdb
 import pytest
 
 from da_agent.ingestion.build import CLEAN_DATABASE, BuildReport, build
+from da_agent.ingestion.locale import DateReading, NumberReading
 from da_agent.ingestion.raw import RAW_DATABASE, ingest
 from da_agent.ingestion.spec import (
     ColumnSpec,
@@ -1295,3 +1296,218 @@ def test_a_layout_table_keeps_its_cell_ranges_through_build(tmp_path: Path, out:
         ("D2", "tea", 4, "A6:C6"),
     ]
     assert rows(out, "SELECT reason, _row, _cell FROM _excluded") == [("note", 3, "A5:C5")]
+
+
+def number_column(source: str, **fields: object) -> ColumnSpec:
+    return ColumnSpec(source=source, name=source, type="number", **fields)  # type: ignore[arg-type]
+
+
+def test_a_column_with_decimal_evidence_reads_three_decimals_as_decimals(
+    tmp_path: Path, out: Path
+) -> None:
+    raw, report = raw_upload(tmp_path, {"t.csv": "v\n17.384\n23.756\n18.27\n"})
+
+    result = build(raw / RAW_DATABASE, one_table(number_column("v")), report, out)
+
+    assert [r[0] for r in rows(out, "SELECT v FROM t ORDER BY _row")] == [17.384, 23.756, 18.27]
+    assert result.tables[0].columns[0].reading == NumberReading(decimal_mark=".", source="column")
+
+
+def test_a_column_of_only_three_decimals_borrows_the_dataset_mark(
+    tmp_path: Path, out: Path
+) -> None:
+    raw, report = raw_upload(tmp_path, {"t.csv": "a,b\n1.5,12.345\n2.25,6.789\n"})
+    spec = DatasetSpec(
+        tables=[TableSpec(source="t", name="t", columns=[number_column("a"), number_column("b")])]
+    )
+
+    result = build(raw / RAW_DATABASE, spec, report, out)
+
+    assert rows(out, "SELECT b FROM t ORDER BY _row") == [(12.345,), (6.789,)]
+    assert result.tables[0].columns[1].reading == NumberReading(decimal_mark=".", source="dataset")
+
+
+def test_round_amounts_never_borrow_a_decimal_mark(tmp_path: Path, out: Path) -> None:
+    raw, report = raw_upload(tmp_path, {"t.csv": "a,b\n1.5,22.000\n2.25,35.000\n"})
+    spec = DatasetSpec(
+        tables=[TableSpec(source="t", name="t", columns=[number_column("a"), number_column("b")])]
+    )
+
+    result = build(raw / RAW_DATABASE, spec, report, out)
+
+    assert rows(out, "SELECT b FROM t ORDER BY _row") == [(22000,), (35000,)]
+    assert result.tables[0].columns[1].reading == NumberReading()
+
+
+def test_two_tables_that_disagree_lend_nothing(tmp_path: Path, out: Path) -> None:
+    raw, report = raw_upload(tmp_path, {"x.csv": "a\n1.5\n", "y.csv": 'c,d\n"2,5",12.345\n'})
+    spec = DatasetSpec(
+        tables=[
+            TableSpec(source="x", name="x", columns=[number_column("a")]),
+            TableSpec(source="y", name="y", columns=[number_column("c"), number_column("d")]),
+        ]
+    )
+
+    result = build(raw / RAW_DATABASE, spec, report, out)
+
+    assert rows(out, "SELECT c, d FROM y") == [(2.5, 12345)]
+    assert result.tables[1].columns[1].reading == NumberReading()
+
+
+def test_hidden_and_missing_columns_do_not_break_the_evidence(tmp_path: Path, out: Path) -> None:
+    raw, report = raw_upload(tmp_path, {"t.csv": 'h,b\n"2,5",12.345\n'})
+    spec = DatasetSpec(
+        tables=[
+            TableSpec(
+                source="t",
+                name="t",
+                columns=[
+                    number_column("h", sensitive=True),
+                    number_column("b"),
+                    number_column("not_in_the_file"),
+                ],
+            )
+        ]
+    )
+
+    result = build(raw / RAW_DATABASE, spec, report, out)
+
+    assert rows(out, "SELECT b FROM t") == [(12345,)]
+    assert result.tables[0].columns[0].reading == NumberReading()
+
+
+def test_english_and_extended_iso_dates_are_always_accepted(tmp_path: Path, out: Path) -> None:
+    cases = {
+        "Mar 05, 2016": dt.datetime(2016, 3, 5),
+        "March 5, 2016": dt.datetime(2016, 3, 5),
+        "05-Mar-2016": dt.datetime(2016, 3, 5),
+        "7-Sep-18": dt.datetime(2018, 9, 7),
+        "5 Mar 2016": dt.datetime(2016, 3, 5),
+        "mar 21  2016 10:00:00 AM": dt.datetime(2016, 3, 21, 10),
+        "Mar 21 2016 1:05 PM": dt.datetime(2016, 3, 21, 13, 5),
+        "2016-02-03T00:20:00Z": dt.datetime(2016, 2, 3, 0, 20),
+        "2017-01-01T05:00:00+02:00": dt.datetime(2017, 1, 1, 3, 0),
+        "2017-01-01 00:00:00.250": dt.datetime(2017, 1, 1, 0, 0, 0, 250000),
+        "1998-06": dt.datetime(1998, 6, 1),
+        "1998/07": dt.datetime(1998, 7, 1),
+        "06/1998": None,
+        "2015.06.11_08:15:00_TAI": None,
+    }
+    text = "d\n" + "\n".join(f'"{value}"' for value in cases)
+    raw, report = raw_upload(tmp_path, {"t.csv": text})
+    column = ColumnSpec(source="d", name="d", type="datetime", date_formats=[])
+
+    build(raw / RAW_DATABASE, one_table(column), report, out)
+
+    got = [r[0] for r in rows(out, "SELECT d FROM t ORDER BY _row")]
+    assert dict(zip(cases, got, strict=True)) == cases
+
+
+def test_month_first_values_override_a_day_first_spec(tmp_path: Path, out: Path) -> None:
+    raw, report = raw_upload(tmp_path, {"t.csv": "d\n11/14/2015\n11/03/2015\n"})
+    column = ColumnSpec(source="d", name="d", type="date", date_formats=["dmy"])
+
+    result = build(raw / RAW_DATABASE, one_table(column), report, out)
+
+    assert [r[0] for r in rows(out, "SELECT d FROM t ORDER BY _row")] == [
+        dt.date(2015, 11, 14),
+        dt.date(2015, 11, 3),
+    ]
+    assert result.tables[0].columns[0].reading == DateReading(order="mdy", source="values")
+
+
+def test_day_first_proof_is_added_to_a_year_first_spec(tmp_path: Path, out: Path) -> None:
+    raw, report = raw_upload(tmp_path, {"t.csv": "d\n2014/10/02\n13/10/2014\n02/10/2014\n"})
+    column = ColumnSpec(source="d", name="d", type="date", date_formats=["ymd"])
+
+    build(raw / RAW_DATABASE, one_table(column), report, out)
+
+    assert [r[0] for r in rows(out, "SELECT d FROM t ORDER BY _row")] == [
+        dt.date(2014, 10, 2),
+        dt.date(2014, 10, 13),
+        dt.date(2014, 10, 2),
+    ]
+
+
+def test_unix_seconds_in_a_datetime_column(tmp_path: Path, out: Path) -> None:
+    raw, report = raw_upload(tmp_path, {"t.csv": "d\n1500000000\n1500003661\n"})
+    column = ColumnSpec(source="d", name="d", type="datetime")
+
+    result = build(raw / RAW_DATABASE, one_table(column), report, out)
+
+    assert [r[0] for r in rows(out, "SELECT d FROM t ORDER BY _row")] == [
+        dt.datetime(2017, 7, 14, 2, 40),
+        dt.datetime(2017, 7, 14, 3, 41, 1),
+    ]
+    assert result.tables[0].columns[0].reading == DateReading(unix=True)
+
+
+def test_ten_digit_ids_stay_integers(tmp_path: Path, out: Path) -> None:
+    raw, report = raw_upload(tmp_path, {"t.csv": "d\n1500000000\n1500003661\n"})
+    column = ColumnSpec(source="d", name="d", type="integer")
+
+    build(raw / RAW_DATABASE, one_table(column), report, out)
+
+    assert rows(out, "SELECT d FROM t ORDER BY _row") == [(1500000000,), (1500003661,)]
+
+
+def test_a_ten_digit_value_among_iso_dates_is_not_unix(tmp_path: Path, out: Path) -> None:
+    raw, report = raw_upload(tmp_path, {"t.csv": "d\n2017-01-01\n1500000000\n"})
+    column = ColumnSpec(source="d", name="d", type="date")
+
+    build(raw / RAW_DATABASE, one_table(column), report, out)
+
+    assert [r[0] for r in rows(out, "SELECT d FROM t ORDER BY _row")] == [
+        dt.date(2017, 1, 1),
+        None,
+    ]
+
+
+def test_dong_prices_keep_their_reading_next_to_a_decimal_column(tmp_path: Path, out: Path) -> None:
+    raw, report = raw_upload(tmp_path, {"t.csv": 'rating,gia\n4.5,"49.900đ"\n3.5,"125.500đ"\n'})
+    spec = DatasetSpec(
+        tables=[
+            TableSpec(
+                source="t",
+                name="t",
+                columns=[
+                    number_column("rating"),
+                    ColumnSpec(source="gia", name="gia", type="money"),
+                ],
+            )
+        ]
+    )
+
+    build(raw / RAW_DATABASE, spec, report, out)
+
+    assert rows(out, "SELECT gia FROM t ORDER BY _row") == [(49900,), (125500,)]
+
+
+def test_vietnamese_prices_never_borrow_a_decimal_mark(tmp_path: Path, out: Path) -> None:
+    raw, report = raw_upload(tmp_path, {"t.csv": "a,b\n1.5,49.900\n2.25,125.500\n"})
+    spec = DatasetSpec(
+        tables=[TableSpec(source="t", name="t", columns=[number_column("a"), number_column("b")])]
+    )
+
+    build(raw / RAW_DATABASE, spec, report, out)
+
+    assert rows(out, "SELECT b FROM t ORDER BY _row") == [(49900,), (125500,)]
+
+
+def test_quantities_prove_their_mark_from_the_leading_number(tmp_path: Path, out: Path) -> None:
+    raw, report = raw_upload(tmp_path, {"t.csv": "q\n2.5 kg\n12.345 kg\n"})
+    column = ColumnSpec(source="q", name="q", type="quantity")
+
+    build(raw / RAW_DATABASE, one_table(column), report, out)
+
+    assert [r[0] for r in rows(out, "SELECT q FROM t ORDER BY _row")] == [2.5, 12.345]
+
+
+def test_each_date_form_list_is_parsed_once_per_value() -> None:
+    """A guard that repeats try_strptime made date columns 10-60x slower."""
+    from da_agent.ingestion.build import ALWAYS_FORMATS, _timestamp
+
+    sql = _timestamp("x", [], unix=True)
+
+    assert sql.count(f"'{ALWAYS_FORMATS[-1]}'") == 1
+    assert sql.count("to_timestamp(") == 1

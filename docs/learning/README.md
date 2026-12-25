@@ -45,3 +45,4 @@ Mỗi cột mốc có một ghi chú tiếng Việt, theo khung sau:
 | [34. Thẻ insight](34-the-insight.md) | Model gọi tên vai trò cột, code quét và xếp hạng, ngưỡng thẻ khắt khe hơn phân tích, không ai viết số ngoài code |
 | [35. Phân tích sâu](35-phan-tich-sau.md) | Lập kế hoạch rồi chia phần, mỗi phần một run có kiểm tra, code đọc và kiểm tra số trong văn bản, chạy tiếp được sau khi worker chết |
 | [36. Benchmark thứ hai](36-dabench.md) | Đo trên dữ liệu ngoài miền với agent giữ nguyên, chia dev/test theo file, bước định dạng lại có khóa phiên bản, mẫu số của điểm, lỗi chỉ lộ ra ở miền khác |
+| [37. Đọc số và ngày theo cột](37-doc-so-va-ngay-theo-cot.md) | Bằng chứng trước khi đoán, số tròn nghìn không mượn dấu, sai lặng lẽ tệ hơn để trống, build lại 0 đồng làm test hồi quy, đọc kết quả qua các câu đổi kết quả |
