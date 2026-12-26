@@ -7,9 +7,9 @@ challenge ended 2026-11-25: its limits no longer apply; its data stays private.
 ## Next step
 - **Statistical tests** (ADR 0065, note 38, design + plan 2026-12-26), branch `statistical-tests`:
   `analyze` gains `compare_groups` and `distribution`. Analysis eval run 1 ($0.048): right kind 13,
-  12, 11 of 14; correct 11, 9, 9 (bar 10): not passed. The model sent `welch` for a named ANOVA (2 of
-  3); prompt fixed, not rerun; the token cap skipped 9 control runs. Next, each after a yes: rerun,
-  DABench dev ~$0.14 (baseline ~67/118), test ~$0.18 if dev passes.
+  12, 11 of 14; correct 11, 9, 9 (bar 10): not passed. Prompt fixed; rerun of the 4 new questions +
+  controls ($0.019): 11/12 correct, named ANOVA 3/3, controls 20/21 with no analysis called. Next,
+  each after a yes: DABench dev ~$0.14 (baseline ~67/118), test ~$0.18 if dev passes.
 - After that: answers that drop a part of a multi-part question (3 dev misses), then v0.2.0.
 - **Column locale** (ADR 0064, note 37, design + plan 2026-12-25): final review done, its 4 fixes
   in. Code infers each column's decimal mark and date order from all values; English dates, ISO
@@ -50,7 +50,7 @@ challenge ended 2026-11-25: its limits no longer apply; its data stays private.
 ## Waiting on the user
 - No rows, questions, rulebook, or answers in any commit or image (organiser rules). When the
   challenge ends: delete `train/`, `eval/reports/`, and Docker volumes with eval data.
-## Spend so far: about $5.78 (statistical tests $0.05, agent runs $3.86, DABench $0.77, spec proposals $0.61, layouts $0.26, demos $0.08, deep $0.08, status groups $0.06).
+## Spend so far: about $5.80 (statistical tests $0.07, agent runs $3.86, DABench $0.77, spec proposals $0.61, layouts $0.26, demos $0.08, deep $0.08, status groups $0.06).
 - Open: Vietnamese chart requests drew a chart in 1 of 3 Groq runs (`make_chart` text is English).
 ## Watch out
 - 30 questions on Groq cost about $0.05–0.10, and results vary run to run: compare totals.

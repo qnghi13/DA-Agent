@@ -53,8 +53,11 @@ Welch's ANOVA fall on opposite sides of 0.05.
     disagreement note is the only warning.
   - The card does not say which test ran, unless the two disagree.
   - Paired tests, chi-square, and which pair of groups differs are not covered.
-- **Not yet measured:** whether the agent picks the new kinds, and whether two more kinds draw calls
-  away from the others. The runs wait for the user's approval.
+- **Measured on the synthetic shop** (2026-12-26, [results](../eval/README.md)): the agent picks the
+  new kinds (12 of 12 calls), and no control question called an analysis (0 of 33). A first run
+  missed its bar on correct answers, partly because the model sent `welch` for a named ANOVA. The
+  prompt was fixed and the named test then ran 3 of 3 times. The full set was not rerun.
+- **Not yet measured:** DABench.
 
 **Rejected:**
 - **Always Welch:** simplest, but ignores a test the user names.

@@ -574,3 +574,29 @@ The runs used the build from before the review fixes:
   - Total: $0.330.
   - Latency per question fell from 12.9 s to 8.3–8.5 s on average, because fewer questions
     fight NULL columns.
+
+## Statistical tests in `analyze` (2026-12-26)
+
+[ADR 0065](../adr/0065-statistical-tests.md). `eval/analysis/questions.jsonl` on the synthetic shop:
+14 analysis questions (4 new, for `compare_groups` and `distribution`) and 7 controls that need no
+analysis. Graph agent with `--analysis`, Groq `gpt-oss-20b`, 3 attempts. The bar, set before run 1:
+right kind on 11 of 14 and correct on 10 of 14.
+
+| Run | Questions | Right kind | Correct | Cost |
+|---|---|---|---|---|
+| 1 | 14 analysis | 13, 12, 11 of 14 | 11, 9, 9 of 14 | $0.048 with the controls |
+| 1 | 7 controls | no analysis called in the 12 that ran | 12 of 12 | |
+| 2, after the fix | 4 new | 12 of 12 | 11 of 12 | $0.019 with the controls |
+| 2, after the fix | 7 controls | no analysis called in 21 | 20 of 21 | |
+
+- **Run 1 missed the bar** on correct answers. All 12 calls for the new questions used the right
+  kind, but the model sent `welch` for a question naming a one-way ANOVA in 2 of 3 attempts. The
+  prompt now maps test names to values. The 200,000-token cap skipped 9 control attempts.
+- **Run 2 covered only the 4 new questions and the controls**, so the bar on all 14 is not retested.
+  The named ANOVA ran as asked in 3 of 3.
+- **Two misses in run 2, neither in the test itself:** SQL that took Friday and Saturday as the
+  weekend (DuckDB counts Sunday as 0), and a control answered with the revenue, not the channel.
+- **The 10 older analysis questions** in run 1: right kind 24 of 30 (24 before), correct 20 of 30
+  (21 before). That is within noise. Forecast and outlier questions still miss.
+- The grader accepted a wrong weekend split at first. It now also checks the difference, and the
+  run 1 numbers above use the stricter check.
