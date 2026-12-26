@@ -5,8 +5,8 @@ Loaded into every session; keep it under 60 lines and replace stale content. **L
 what it finds. Built before: B fixed analyses, C insight cards, D deep analysis. The Zalo
 challenge ended 2026-11-25: its limits no longer apply; its data stays private.
 ## Next step
-- Branch `feat/column-locale` (from `main` at 8e36f56), committed, not pushed or merged: three
-  commits, VietNorm eval -> DABench -> column locale.
+- Merged into local `main` (fast-forward, 2026-12-26), not pushed: three commits, VietNorm
+  eval -> DABench -> column locale. `origin/main` is behind at 6d86043.
 - **Column locale** (ADR 0064, note 37, design + plan 2026-12-25): final review done, its 4 fixes
   in. Code infers each column's decimal mark and date order from all values; English dates, ISO
   `Z`, unix time. $0 rebuilds: DataMate dev 0/1,180 columns changed; DABench misread columns
@@ -19,7 +19,7 @@ challenge ended 2026-11-25: its limits no longer apply; its data stays private.
   (parity). Reports in `docs/eval/README.md`.
 - VietNorm question normalization: measured, dropped (11/83 changed questions changed meaning).
   Its tooling (`--question-text`, `eval/scorer/compare.py`) is committed for later text ablations.
-- **Deep analysis** (ADR 0062, note 35) on `feat/deep-analysis`: plan 1-6 parts, each a checked
+- **Deep analysis** (ADR 0062, note 35) on `main`: plan 1-6 parts, each a checked
   run, then a report whose numbers code traces to the parts. Run 2 found 2/5 planted effects.
 - On `main`: insight cards (0061; no real roles run, ~$0.10 open), balance analysis (0060; no
   eval run, ~$0.12 open), schema facts and guards (0059), spelling merges (0056), value hints
