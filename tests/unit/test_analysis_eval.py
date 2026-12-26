@@ -60,6 +60,19 @@ def test_the_question_set_has_analyses_and_controls(generated: Path) -> None:
     assert all(q["as_of"] == "2026-11-26" and q["checks"] for q in questions)
 
 
+def test_a_wrong_reading_of_the_weekend_is_not_correct(generated: Path) -> None:
+    """Any split of the days is "not significant" here, so the check needs the difference too."""
+    questions = [json.loads(line) for line in (generated / QUESTIONS).read_text().splitlines()]
+    weekend = next(q for q in questions if q["id"] == "compare-weekend")
+    answer = AgentAnswer(kind="text", value="not significant")
+
+    right = analysis("compare_groups", {"significant": False, "difference": 85.55})
+    monday = analysis("compare_groups", {"significant": False, "difference": 279.76})
+
+    assert score(weekend, result(answer, right)).outcome == "correct"
+    assert score(weekend, result(answer, monday)).outcome == "wrong"
+
+
 # The scorer
 
 CHANGE_SUMMARY = {

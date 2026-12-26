@@ -268,7 +268,8 @@ def _questions(database: Path, rows: list[dict[str, Any]]) -> list[dict[str, Any
              "Is the average completed order really larger on weekends than on weekdays, or could "
              "it be chance?"
          ),
-         "analysis": "compare_groups", "checks": _expected(by_weekend, significant=False)},
+         "analysis": "compare_groups",
+         "checks": _expected(by_weekend, significant=False, difference=85.55)},
         {"id": "compare-anova",
          "question": (
              "Dùng ANOVA một chiều, kiểm tra giá trị đơn hoàn thành có khác nhau giữa các chi "

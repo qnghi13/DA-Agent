@@ -154,10 +154,11 @@ ANALYZE_SPEC = ToolSpec(
                 "enum": list(get_args(StatsTest)),
                 "description": (
                     "compare_groups and distribution only, and only when the question names a "
-                    "test. compare_groups: welch (any t-test without more detail), student, "
+                    "test. compare_groups: student, "
                     "anova (a one-way ANOVA), mann_whitney, "
                     "kruskal; distribution: ks (Kolmogorov-Smirnov), dagostino. Otherwise leave "
-                    "it out: the default is welch, or shapiro for distribution."
+                    "it out: the default is welch, which is also any t-test "
+                    "without more detail, or shapiro for distribution."
                 ),
             },
         },
@@ -211,9 +212,11 @@ BALANCE_DIRECTIVE = (
 COMPARE_DIRECTIVE = (
     "This question asks whether groups really differ: call analyze with kind 'compare_groups' "
     "and a query that returns one row per thing compared (an order, a customer, a day), with x "
-    "its group and y its number. Do not average in the query. Give test only when the question "
-    "names one. Answer with the numbers it returns, the size of the difference first. Do not "
-    "compute a test in run_sql."
+    "its group and y its number. Do not average in the query. When the question names a test, "
+    "give that one as test: 'one-way ANOVA' is anova, 'Mann-Whitney' is mann_whitney, "
+    "'Kruskal-Wallis' is kruskal, 'Student' is student. Otherwise leave test out. "
+    "Answer with the numbers it returns, the size of the difference first. Do not compute a test "
+    "in run_sql."
 )
 DISTRIBUTION_DIRECTIVE = (
     "This question asks about the shape of a column: call analyze with kind 'distribution' and a "
