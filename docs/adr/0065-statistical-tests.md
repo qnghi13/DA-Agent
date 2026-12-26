@@ -57,7 +57,11 @@ Welch's ANOVA fall on opposite sides of 0.05.
   new kinds (12 of 12 calls), and no control question called an analysis (0 of 33). A first run
   missed its bar on correct answers, partly because the model sent `welch` for a named ANOVA. The
   prompt was fixed and the named test then ran 3 of 3 times. The full set was not rerun.
-- **Not yet measured:** DABench.
+- **Measured on DABench dev:** 7 of the 13 reachable questions (bar 8: not passed), none before. In 5
+  of the 6 misses the test result was right and the answer was lost afterwards, mostly because it has
+  several parts. The test split was not run.
+- **Not covered:** a two-sample Kolmogorov-Smirnov test. A plan that needs one picks
+  `compare_groups` and then finds no such test.
 
 **Rejected:**
 - **Always Welch:** simplest, but ignores a test the user names.

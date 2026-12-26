@@ -7,10 +7,11 @@ challenge ended 2026-11-25: its limits no longer apply; its data stays private.
 ## Next step
 - **Statistical tests** (ADR 0065, note 38, design + plan 2026-12-26), branch `statistical-tests`:
   `analyze` gains `compare_groups` and `distribution`. Analysis eval run 1 ($0.048): right kind 13,
-  12, 11 of 14; correct 11, 9, 9 (bar 10): not passed. Prompt fixed; rerun of the 4 new questions +
-  controls ($0.019): 11/12 correct, named ANOVA 3/3, controls 20/21 with no analysis called. Next,
-  each after a yes: DABench dev ~$0.14 (baseline ~67/118), test ~$0.18 if dev passes.
-- After that: answers that drop a part of a multi-part question (3 dev misses), then v0.2.0.
+  12, 11 of 14; correct 11, 9, 9 (bar 10): not passed. Prompt fixed; new questions 11/12 ($0.019).
+  DABench dev ($0.144): 7 of 13 reachable (bar 8: **not passed**, test split not run), total 69 ->
+  73/118 (noise). In 5 of 6 misses the test was right and the answer was lost afterwards.
+- **Next: answers with several parts** (3 dropped the conclusion, 1 refused 7 times for its format;
+  `answer_format` is the top tool error, 75). Then a dev rerun, the test split, v0.2.0.
 - **Column locale** (ADR 0064, note 37, design + plan 2026-12-25): final review done, its 4 fixes
   in. Code infers each column's decimal mark and date order from all values; English dates, ISO
   `Z`, unix time. $0 rebuilds: DataMate dev 0/1,180 columns changed; DABench misread columns
@@ -21,8 +22,7 @@ challenge ended 2026-11-25: its limits no longer apply; its data stays private.
 - **InfiAgent-DABench** (ADR 0063, note 36): `eval/dabench/`, split by file (dev 118 / test 139,
   test aggregates only). Run 1: 38.9% (100/257), $0.442; 57.1% on answered = official script
   (parity). Reports in `docs/eval/README.md`.
-- VietNorm question normalization: measured, dropped (11/83 changed questions changed meaning).
-  Its tooling (`--question-text`, `eval/scorer/compare.py`) is committed for later text ablations.
+- VietNorm question normalization: measured, dropped; `--question-text` stays for text ablations.
 - **Deep analysis** (ADR 0062, note 35) on `main`: plan 1-6 parts, each a checked
   run, then a report whose numbers code traces to the parts. Run 2 found 2/5 planted effects.
 - On `main`: insight cards (0061; no real roles run, ~$0.10 open), balance analysis (0060; no
@@ -50,7 +50,7 @@ challenge ended 2026-11-25: its limits no longer apply; its data stays private.
 ## Waiting on the user
 - No rows, questions, rulebook, or answers in any commit or image (organiser rules). When the
   challenge ends: delete `train/`, `eval/reports/`, and Docker volumes with eval data.
-## Spend so far: about $5.80 (statistical tests $0.07, agent runs $3.86, DABench $0.77, spec proposals $0.61, layouts $0.26, demos $0.08, deep $0.08, status groups $0.06).
+## Spend so far: about $5.94 (statistical tests $0.07, agent runs $3.86, DABench $0.91, spec proposals $0.61, layouts $0.26, demos $0.08, deep $0.08, status groups $0.06).
 - Open: Vietnamese chart requests drew a chart in 1 of 3 Groq runs (`make_chart` text is English).
 ## Watch out
 - 30 questions on Groq cost about $0.05–0.10, and results vary run to run: compare totals.

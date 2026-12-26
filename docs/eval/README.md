@@ -600,3 +600,27 @@ right kind on 11 of 14 and correct on 10 of 14.
   (21 before). That is within noise. Forecast and outlier questions still miss.
 - The grader accepted a wrong weekend split at first. It now also checks the difference, and the
   run 1 numbers above use the stricter check.
+
+### DABench dev with the statistical tests
+
+Same settings as the previous dev run (graph, `--analysis`, 2 workers, reformat v2). 118 questions,
+$0.144 with the reformat. The bar, set before the run: 8 of the 13 dev questions that need a test the
+agent did not have.
+
+| | Previous run | This run |
+|---|---|---|
+| The 13 reachable questions | 0 | **7** (bar 8: not passed) |
+| All dev questions | 69 (58.5%) | 73 (61.9%) |
+
+- **The bar was missed by one, so the test split was not run.**
+- **The total is within noise:** 10 questions gained, 6 lost (sign test p = 0.45). The previous run
+  scores about 67 under the final code of ADR 0064.
+- **None of the 20 questions that used a new kind went from right to wrong.** One lost question asks
+  for a two-sample Kolmogorov-Smirnov test, which `compare_groups` does not offer: the plan chose
+  that kind, then the model tried to write the test in SQL and abstained.
+- **In 5 of the 6 reachable misses the test result was right**, and the answer was lost afterwards:
+  3 gave the p-value and dropped the conclusion, 1 had a four-part answer refused 7 times for its
+  format until the iteration limit, and 1 was right but written `false` where the script wants
+  `False`. In the sixth the model sent `student` for an unnamed "two-sample t-test", where the label
+  is Welch's.
+- **Next lever: answers with several parts.** `answer_format` is the most common tool error (75).
