@@ -8,7 +8,7 @@ from opentelemetry import trace
 from da_agent.agent.analysis import (
     ANALYZE,
     ANALYZE_SPEC,
-    CHANGE_GUIDANCE,
+    GUIDANCE,
     MAX_ANALYSES,
     AnalyzeArgumentError,
     StatsDataset,
@@ -333,6 +333,7 @@ def _analyze(
             as_of=request.as_of,
             opened=request.opened,
             ages=request.ages,
+            test=request.test,
         )
     except QueryError as error:
         return _error(ANALYZE, error.kind, str(error), sql=request.sql)
@@ -343,8 +344,8 @@ def _analyze(
         "table": result.table,
         "notes": result.notes,
     }
-    if request.kind == "explain_change":
-        payload["guidance"] = CHANGE_GUIDANCE
+    if request.kind in GUIDANCE:
+        payload["guidance"] = GUIDANCE[request.kind]
     rows = len(result.table["rows"]) if result.table else 1
     span.set_attribute("da_agent.analysis.rows", rows)
     span.set_attribute("da_agent.analysis.seconds", result.duration_seconds)

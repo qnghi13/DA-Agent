@@ -176,6 +176,7 @@ class StatsDataset(SqliteDataset):
         as_of: Any = None,
         opened: Any = None,
         ages: Any = (),
+        test: Any = None,
     ) -> Any:
         self.calls.append(
             {"kind": kind, "sql": sql, "x": x, "y": y, "dimensions": list(dimensions),
@@ -1281,6 +1282,14 @@ def test_the_named_analysis_becomes_a_directive(stats_dataset: StatsDataset) -> 
                      analysis=True)  # fmt: skip
 
     assert analysis_directive("trend") in first_turn_user_text(adapter)
+
+
+@pytest.mark.parametrize("kind", ["compare_groups", "distribution"])
+def test_a_plan_can_name_a_statistical_test(stats_dataset: StatsDataset, kind: str) -> None:
+    _, adapter = run(stats_dataset, [plan(analysis=kind), sql(), submit("number", 350)],
+                     analysis=True)  # fmt: skip
+
+    assert analysis_directive(kind) in first_turn_user_text(adapter)
 
 
 def test_a_forced_kind_overrides_the_plan(stats_dataset: StatsDataset) -> None:

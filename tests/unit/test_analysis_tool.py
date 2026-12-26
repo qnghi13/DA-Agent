@@ -3,7 +3,7 @@ result returned in a shape the model and verification can both read."""
 
 import datetime as dt
 import json
-from typing import Any
+from typing import Any, get_args
 
 import pytest
 from opentelemetry.sdk.trace import TracerProvider
@@ -12,15 +12,21 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 
 from da_agent.agent.analysis import (
     ANALYZE,
+    ANALYZE_KINDS,
     CHANGE_GUIDANCE,
+    KIND_DIRECTIVE,
+    TESTS,
     AnalyzeArgumentError,
     additive_problem,
     analysis_directive,
     parse_analyze,
 )
+from da_agent.agent.deep_plan import SYSTEM_PROMPT as DEEP_PLAN_PROMPT
+from da_agent.agent.planning import ANALYSIS_FIELD
 from da_agent.agent.tools import execute_tool, tool_specs
 from da_agent.llm.types import ToolCall
-from da_agent.runner.runner import DateSpan, StatsResult
+from da_agent.runner.runner import DateSpan, StatsResult, StatsTest
+from da_agent.storage.hypothesis import GROUP_TESTS, SHAPE_TESTS
 from da_agent.storage.sqlite_dataset import QueryError, QueryResult, TableInfo
 
 CHANGE_SQL = "SELECT day, branch, SUM(amount) AS revenue FROM orders GROUP BY ALL"
@@ -70,10 +76,12 @@ class FakeStatsDataset:
         as_of=None,
         opened=None,
         ages=(),
+        test=None,
     ):
         self.calls.append({"kind": kind, "sql": sql, "x": x, "y": y, "dimensions": list(dimensions),
                            "before": before, "after": after, "periods": periods,
-                           "as_of": as_of, "opened": opened, "ages": list(ages)})  # fmt: skip
+                           "as_of": as_of, "opened": opened, "ages": list(ages),
+                           "test": test})  # fmt: skip
         if isinstance(self.result, BaseException):
             raise self.result
         return self.result
@@ -347,3 +355,100 @@ def test_balance_arguments_past_the_request_limits_are_refused_early(
 ) -> None:
     with pytest.raises(AnalyzeArgumentError):
         parse_analyze(BALANCE | change)
+
+
+COMPARE = {
+    "kind": "compare_groups",
+    "sql": "SELECT branch, amount FROM orders",
+    "x": "branch",
+    "y": "amount",
+}
+
+
+def test_a_named_test_is_read() -> None:
+    assert parse_analyze(COMPARE | {"test": "anova"}).test == "anova"
+
+
+@pytest.mark.parametrize("extra", [{}, {"test": ""}, {"test": None}, {"test": "auto"}])
+def test_no_test_means_the_default(extra: dict[str, Any]) -> None:
+    """Small models fill optional arguments with a blank or a word for "you choose"."""
+    assert parse_analyze(COMPARE | extra).test is None
+    assert parse_analyze(COMPARE | {"kind": "trend"} | extra).test is None
+
+
+@pytest.mark.parametrize(
+    ("change", "fragment"),
+    [
+        ({"test": "shapiro"}, "welch"),
+        ({"test": "chi-square"}, "welch"),
+        ({"test": 5}, "welch"),
+        ({"kind": "distribution", "test": "anova"}, "shapiro"),
+        ({"kind": "trend", "test": "welch"}, "compare_groups"),
+    ],
+)
+def test_a_test_of_another_kind_is_refused(change: dict[str, Any], fragment: str) -> None:
+    with pytest.raises(AnalyzeArgumentError, match=fragment):
+        parse_analyze(COMPARE | change)
+
+
+@pytest.mark.parametrize(
+    ("written", "test"),
+    [
+        ("t-test", "welch"),
+        ("Welch's t-test", "welch"),
+        ("Student's t-test", "student"),
+        ("one-way ANOVA", "anova"),
+        ("Mann-Whitney U", "mann_whitney"),
+        ("Kruskal-Wallis", "kruskal"),
+    ],
+)
+def test_common_names_of_a_test_are_read(written: str, test: str) -> None:
+    assert parse_analyze(COMPARE | {"test": written}).test == test
+
+
+def test_common_names_of_a_normality_test_are_read() -> None:
+    shape = COMPARE | {"kind": "distribution"}
+    assert parse_analyze(shape | {"test": "Shapiro-Wilk"}).test == "shapiro"
+    assert parse_analyze(shape | {"test": "Kolmogorov-Smirnov test"}).test == "ks"
+
+
+def test_a_distribution_needs_no_x() -> None:
+    request = parse_analyze(
+        {"kind": "distribution", "sql": "SELECT amount FROM orders", "y": "amount"}
+    )
+
+    assert (request.x, request.y) == ("amount", "amount")
+
+
+def test_the_contract_and_the_sandbox_know_the_same_tests() -> None:
+    assert TESTS == {"compare_groups": GROUP_TESTS, "distribution": SHAPE_TESTS}
+    assert set(get_args(StatsTest)) == {*GROUP_TESTS, *SHAPE_TESTS}
+
+
+@pytest.mark.parametrize("kind", ["compare_groups", "distribution"])
+def test_a_statistical_test_reaches_the_dataset_and_returns_guidance(kind: str) -> None:
+    name = {"compare_groups": "anova", "distribution": "ks"}[kind]
+    dataset = FakeStatsDataset(StatsResult(status="ok", kind=kind, summary={"p_value": 0.02}))
+
+    text, step = analyze(COMPARE | {"kind": kind, "test": name}, dataset)
+
+    assert step.ok
+    assert dataset.calls[0]["test"] == name
+    payload = json.loads(text)
+    assert payload["arguments"]["test"] == name
+    assert payload["guidance"]
+
+
+@pytest.mark.parametrize("kind", ["compare_groups", "distribution"])
+def test_a_statistical_test_has_its_own_directive(kind: str) -> None:
+    """The shared directive asks for one row per period or item; these need the raw rows."""
+    directive = analysis_directive(kind)
+
+    assert f"'{kind}'" in directive and "one row per" in directive
+    assert directive != KIND_DIRECTIVE.format(kind=kind)
+
+
+@pytest.mark.parametrize("kind", ANALYZE_KINDS)
+def test_every_kind_is_explained_to_both_planners(kind: str) -> None:
+    assert kind in ANALYSIS_FIELD
+    assert f'"{kind}"' in DEEP_PLAN_PROMPT

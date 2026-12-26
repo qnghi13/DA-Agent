@@ -1,12 +1,16 @@
 # Progress
 
-Loaded into every session; keep it under 60 lines and replace stale content. **Last updated:** 2026-12-26 (column locale)
+Loaded into every session; keep it under 60 lines and replace stale content. **Last updated:** 2026-12-26 (statistical tests)
 **Phase:** measuring generality (user, 2026-12-23): a public benchmark in other domains, then fix
 what it finds. Built before: B fixed analyses, C insight cards, D deep analysis. The Zalo
 challenge ended 2026-11-25: its limits no longer apply; its data stays private.
 ## Next step
-- Merged into local `main` (fast-forward, 2026-12-26), not pushed: three commits, VietNorm
-  eval -> DABench -> column locale. `origin/main` is behind at 6d86043.
+- **Statistical tests** (ADR 0065, note 38, design + plan 2026-12-26): built on branch
+  `statistical-tests`, reviewed. `analyze` gains `compare_groups` and `distribution`; Welch or
+  Shapiro-Wilk unless the question names a test. All tests pass at $0. Next, each after a yes (plan,
+  Task 7): analysis eval ~$0.06, DABench dev ~$0.14 (baseline ~67/118), test ~$0.18 if dev passes.
+- After that: answers that drop a part of a multi-part question (3 dev misses), then v0.2.0.
+- `main` is pushed (`origin/main` at e3b65dd): VietNorm eval, DABench, column locale.
 - **Column locale** (ADR 0064, note 37, design + plan 2026-12-25): final review done, its 4 fixes
   in. Code infers each column's decimal mark and date order from all values; English dates, ISO
   `Z`, unix time. $0 rebuilds: DataMate dev 0/1,180 columns changed; DABench misread columns
@@ -35,7 +39,7 @@ challenge ended 2026-11-25: its limits no longer apply; its data stays private.
    guessed (run 97d7bc1f; a UI guardrail); `\uXXXX` escapes in SQL text (2 runs in all reports).
 ## Baselines (Groq `gpt-oss-20b`, before 559f88a): `regression` +53 (93/40/17), holdout +44.
 ## Done
-- ADRs 0001–0064, notes 01–37. Scorer 3000/3000; splits in `eval/splits/splits.json`.
+- ADRs 0001–0065, notes 01–38. Scorer 3000/3000; splits in `eval/splits/splits.json`.
 - Agent, sandbox (escape tests pass), backend over HTTP, reports; RAG cut (note 05).
   `datasets-dev/`: 24/24 ok, parse 99.98%+, exclusion precision and recall 100%.
 ## Not verified

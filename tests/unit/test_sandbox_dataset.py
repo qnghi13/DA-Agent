@@ -402,3 +402,12 @@ def test_stats_sends_balance_arguments() -> None:
     [request] = runner.stats_requests
     assert (request.analysis, request.as_of) == ("balance", dt.date(2025, 11, 12))
     assert (request.opened, request.ages) == ("d", [7, 15])
+
+
+def test_stats_sends_the_test() -> None:
+    dataset, runner = stats_dataset(StatsResult(status="ok", kind="compare_groups"))
+
+    dataset.stats("compare_groups", "SELECT t, d FROM orders", "d", "t", test="anova")
+
+    [request] = runner.stats_requests
+    assert (request.analysis, request.test) == ("compare_groups", "anova")

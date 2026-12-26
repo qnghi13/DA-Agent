@@ -273,7 +273,9 @@ the result carries a `note` with the closest values of that column or of another
 of the table; code never rewrites the SQL ([ADR 0058](adr/0058-value-hints.md)).
 
 `analyze` runs a fixed analysis on one query's result:
-- **Kinds:** `explain_change`, `trend`, `forecast`, `correlation`, and `outliers`.
+- **Kinds:** `explain_change`, `trend`, `forecast`, `correlation`, `outliers`, `balance`
+  ([ADR 0060](adr/0060-balance-analysis.md)), `compare_groups`, and `distribution`
+  ([ADR 0065](adr/0065-statistical-tests.md)).
 - **Code, not the model, does the rest.** It reads every row, picks the method, and refuses what
   would mislead: an average to split, or a range past the data.
 - **Where it runs:** in the sandbox (`StatsRun`, `POST /v1/stats` on the Runner).

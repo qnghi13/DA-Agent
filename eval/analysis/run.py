@@ -38,7 +38,8 @@ from eval.ingestion.prepare import make_runner, prepare_uploads
 SPEC = Path(__file__).with_name("spec.json")
 UPLOAD = "analysis-shop"
 # Exit criteria from the design (docs/design/2026-11-26-analysis-tools.md), per attempt.
-CRITERIA = {"kind_right": 8, "correct": 7, "controls_without_analysis": 5}
+# The ratios of that design, over 14 analysis questions and 7 controls since 2026-12-26.
+CRITERIA = {"kind_right": 11, "correct": 10, "controls_without_analysis": 6}
 
 
 def build(output_dir: Path, image: str, ledger: CostLedger) -> tuple[SandboxDataset, Path]:

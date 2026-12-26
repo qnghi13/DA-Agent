@@ -58,7 +58,9 @@ ANALYSIS_FIELD = (
     "The analysis the question needs: explain_change (where a total changed between two "
     "periods, or why it rose or fell), trend (rising or falling over time), forecast (future "
     "periods), correlation (two measures moving together), outliers (unusual rows), balance "
-    "(what remains at the end of a day: debt still owed, stock on hand, a batch left), or none "
+    "(what remains at the end of a day: debt still owed, stock on hand, a batch left), "
+    "compare_groups (whether a difference between groups is real or chance, a significance "
+    "test), distribution (the shape of one column: skewness, whether it is normal), or none "
     "(totals, counts, rankings, lookups)."
 )
 ANALYSIS_STEP = " Name the analyze step in the plan."

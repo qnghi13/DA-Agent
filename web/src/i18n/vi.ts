@@ -1,7 +1,25 @@
-import type { ChangeWords, CorrelationWords, DrillWords, ForecastWords, Messages, Params, TrendWords } from "./en";
+import type { ChangeWords, CompareWords, CorrelationWords, DistributionWords, DrillWords, ForecastWords, Messages, Params, TrendWords } from "./en";
 
+const SHAPES: Record<string, string> = {
+  symmetric: "đối xứng",
+  "right-skewed": "lệch phải",
+  "left-skewed": "lệch trái",
+};
 const STRENGTHS: Record<string, string> = { weak: "yếu", moderate: "vừa", strong: "mạnh" };
 type NoteParams = Record<string, unknown>;
+
+function compareWords(p: CompareWords): string {
+  const { measure, groups, highest, lowest } = p;
+  if (p.medians) {
+    const medians = `(trung vị ${p.medians[0]} và ${p.medians[1]})`;
+    return groups === 2
+      ? `${measure} ở ${highest} thường cao hơn ở ${lowest} ${medians}.`
+      : `${measure} khác nhau giữa ${groups} nhóm: thường cao nhất ở ${highest}, thấp nhất ở ${lowest} ${medians}.`;
+  }
+  return groups === 2
+    ? `${measure}: ${highest} trung bình cao hơn ${lowest} ${p.difference}.`
+    : `${measure} khác nhau giữa ${groups} nhóm: trung bình cao nhất ở ${highest}, thấp nhất ở ${lowest}, chênh ${p.difference}.`;
+}
 
 /** Tiếng Việt. Typed against `en`, so a missing or extra key fails the type check. */
 export const vi: Messages = {
@@ -634,6 +652,10 @@ export const vi: Messages = {
       outliers: "Điểm số tính từ trung vị; giá trị cách xa trung vị là bất thường.",
       balance:
         "Cộng các phát sinh có dấu đến hết ngày cho từng mục; chỉ mục còn trên 0 mới được tính, nên mục trả thừa không bù cho mục khác.",
+      compare_groups:
+        "So sánh trung bình các nhóm bằng phép thử không giả định độ phân tán bằng nhau (Welch), trừ khi câu hỏi nêu phép khác.",
+      distribution:
+        "Độ lệch và độ nhọn trên mọi giá trị, kèm kiểm định phân phối chuẩn (Shapiro-Wilk, trừ khi câu hỏi nêu phép khác).",
     },
     other: "Khác",
     blank: "(trống)",
@@ -659,6 +681,14 @@ export const vi: Messages = {
     outliersHeadline: (p: { count: string; measure: string }) => `${p.count} giá trị ${p.measure} bất thường.`,
     balanceHeadline: (p: { total: string; items: string; day: string }) =>
       `Còn ${p.total} ở ${p.items} mục, tính đến hết ngày ${p.day}.`,
+    compareHeadline: (p: CompareWords) =>
+      !p.significant
+        ? `Dữ liệu chưa cho thấy khác biệt thật về ${p.measure} giữa ${p.groups} nhóm (${p.p}).`
+        : `${compareWords(p)} Khó có khả năng là ngẫu nhiên (${p.p}).`,
+    distributionHeadline: (p: DistributionWords) =>
+      p.normal
+        ? `${p.measure} ${SHAPES[p.shape] ?? p.shape}, và dữ liệu không bác bỏ phân phối chuẩn (${p.rows} giá trị).`
+        : `${p.measure} ${SHAPES[p.shape] ?? p.shape} và không theo phân phối chuẩn (${p.rows} giá trị).`,
     notes: {
       unfinished_first: (p: NoteParams) => `Bỏ ${p.period}: dữ liệu bắt đầu từ ${p.data_start}.`,
       unfinished_last: (p: NoteParams) => `Bỏ ${p.period}: dữ liệu chỉ đến ${p.data_end}.`,
@@ -677,6 +707,18 @@ export const vi: Messages = {
       no_group: (p: NoteParams) => `${p.items} mục còn dư không thuộc nhóm nào; ${p.total} của chúng vẫn tính vào tổng.`,
       group_changed: (p: NoteParams) => `${p.items} mục nằm ở hơn một nhóm; mỗi mục tính vào nhóm gần nhất.`,
       no_opened: (p: NoteParams) => `${p.items} mục còn dư không có ngày bắt đầu, nên không thuộc nhóm tuổi nào.`,
+      default_disagrees: (p: NoteParams) =>
+        `Phép thử được yêu cầu (${p.test}) và phép mặc định (${p.default_test}) cho kết luận khác nhau: ${p.p_value} so với ${p.default_p_value}. Hãy thận trọng với kết quả này.`,
+      welch_undefined: (_: NoteParams) => "Có một nhóm không hề biến thiên, nên dùng ANOVA Brown-Forsythe, vốn cũng cho phép độ phân tán khác nhau.",
+      means_differ: (p: NoteParams) =>
+        `${p.highest} có trung bình cao nhất, nhưng phép thử này so sánh thứ hạng: vài giá trị rất lớn có thể kéo trung bình lên.`,
+      small_groups: (p: NoteParams) => `${p.count} nhóm có dưới 30 dòng, nên p-value kém tin cậy hơn.`,
+      large_sample: (p: NoteParams) =>
+        `Với ${p.rows} giá trị, p-value chỉ là gần đúng; hãy xem cả hình dạng phân phối.`,
+      ks_estimated: (_: NoteParams) =>
+        "Trung bình và độ lệch lấy từ chính dữ liệu này, nên p-value bị cao hơn thực tế.",
+      missing_groups: (p: NoteParams) => `${p.count} dòng không có ${p.column}; đã bỏ qua.`,
+      single_row_groups: (p: NoteParams) => `Bỏ ${p.count} nhóm chỉ có một dòng.`,
     },
   },
 };

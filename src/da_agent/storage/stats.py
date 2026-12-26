@@ -1,11 +1,12 @@
 """Fixed analyses on a query result: explain_change, trend, forecast, correlation, outliers,
-balance.
+balance, compare_groups, distribution.
 
 See docs/adr/0051. The model names a query and its columns; this code picks the method, so a small
 model cannot choose a naive one or copy numbers in by hand. Runs inside the sandbox on the clean
 dataset, after the SQL guard in the Worker, over every row the query returns rather than the few
-the model reads. explain_change lives in da_agent.storage.change and balance in
-da_agent.storage.balance; both use the helpers here.
+the model reads. explain_change lives in da_agent.storage.change, balance in
+da_agent.storage.balance, and the statistical tests in da_agent.storage.hypothesis; all use the
+helpers here.
 """
 
 import datetime as dt
@@ -22,8 +23,18 @@ from numpy.typing import NDArray
 
 from da_agent.storage.duckdb_query import ENGINE_CONFIG, MAX_ERROR_CHARS
 
-KINDS = ("explain_change", "trend", "forecast", "correlation", "outliers", "balance")
+KINDS = (
+    "explain_change", "trend", "forecast", "correlation", "outliers", "balance",
+    "compare_groups", "distribution",
+)  # fmt: skip
 MAX_INPUT_ROWS = 1_000_000
+# What to do about a query past that limit. A statistical test needs the raw rows, so averaging
+# them would only lead to the next refusal; a repeatable sample keeps the answer stable.
+AGGREGATE_IT = "aggregate it first"
+SAMPLE_IT = (
+    "keep the rows but take a random sample by ending the query with USING SAMPLE "
+    "reservoir(100000 ROWS) REPEATABLE (42), and say so in the answer"
+)
 MAX_TABLE_ROWS = 50
 MAX_HORIZON = 12
 MAX_DIMENSIONS = 4
@@ -80,6 +91,7 @@ def run_stats(
     as_of: dt.date | None = None,
     opened: str | None = None,
     ages: Sequence[int] = (),
+    test: str | None = None,
 ) -> dict[str, Any]:
     """Return {"kind", "summary", "table", "notes"}, or raise StatsError."""
     if kind not in KINDS:
@@ -93,8 +105,10 @@ def run_stats(
             raise StatsError(
                 f"explain_change needs 1 to {MAX_DIMENSIONS} dimensions to split the change by"
             )
-    frame = _query(database, sql)
-    for name in (x, y):
+    raw_rows = kind in ("compare_groups", "distribution")
+    frame = _query(database, sql, SAMPLE_IT if raw_rows else AGGREGATE_IT)
+    # A distribution has no x, so what the model wrote there is not looked for.
+    for name in (y,) if kind == "distribution" else (x, y):
         if name not in frame.columns:
             raise StatsError(f"no column {name!r}; the query returns {list(frame.columns)}")
     if kind == "explain_change" and before is not None and after is not None:
@@ -107,6 +121,12 @@ def run_stats(
         from da_agent.storage.balance import balance
 
         return balance(frame, x, y, dimensions, as_of, opened, ages)
+    if kind in ("compare_groups", "distribution"):
+        from da_agent.storage.hypothesis import compare_groups, distribution
+
+        if kind == "compare_groups":
+            return compare_groups(frame, x, y, test)
+        return distribution(frame, y, test)
     if kind == "correlation":
         return _correlation(frame, x, y)
     if kind == "outliers":
@@ -117,22 +137,27 @@ def run_stats(
     return _forecast(series, grain, x, y, notes, periods)
 
 
-def _query(database: Path, sql: str) -> pd.DataFrame:
+def _query(database: Path, sql: str, too_many: str) -> pd.DataFrame:
     try:
         with duckdb.connect(str(database), config=ENGINE_CONFIG) as connection:
             cursor = connection.execute(sql)
             frame = cursor.fetch_df_chunk(MAX_INPUT_ROWS // 2048 + 1)
             if cursor.fetchone() is not None:
-                raise StatsError(
-                    f"the query returns more than {MAX_INPUT_ROWS} rows; aggregate it first"
-                )
+                raise StatsError(f"the query returns more than {MAX_INPUT_ROWS} rows; {too_many}")
     except duckdb.Error as error:
         raise StatsError(str(error).strip()[:MAX_ERROR_CHARS], "engine") from error
     return frame
 
 
 def numbers(frame: pd.DataFrame, name: str) -> NDArray[np.float64]:
-    """A column as floats, NaN where a value is missing or not a number."""
+    """A column as floats, NaN where a value is missing or not a number. Dates and durations are
+    refused: as floats they are nanoseconds, and a missing one is the smallest integer."""
+    kind = pd.Series(frame[name]).dtype
+    if pd.api.types.is_datetime64_any_dtype(kind) or pd.api.types.is_timedelta64_dtype(kind):
+        raise StatsError(
+            f"column {name!r} holds dates or durations, not numbers; return a number in one unit, "
+            "such as date_diff('minute', start_time, end_time)"
+        )
     values = pd.Series(pd.to_numeric(pd.Series(frame[name]), errors="coerce"))
     array = values.to_numpy(dtype=np.float64, na_value=np.nan)
     if np.isnan(array).all():

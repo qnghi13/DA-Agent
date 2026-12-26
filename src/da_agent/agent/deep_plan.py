@@ -104,6 +104,7 @@ November against 1 to 26 October"), or use whole months only.
 - Order: the overall figure first, then where it changed, then the trend or anything unusual.
 - analysis: one of "explain_change" (why a total changed between two periods), "trend", \
 "forecast", "correlation", "outliers", "balance" (what remains at a date from signed movements), \
+"compare_groups" (whether groups really differ), "distribution" (the shape of one column), \
 only when the part needs that method; otherwise null.
 - Leave out parts the tables cannot answer.
 

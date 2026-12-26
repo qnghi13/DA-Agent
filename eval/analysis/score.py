@@ -87,6 +87,8 @@ def _passes(check: dict[str, Any], result: AgentResult, kind: str) -> bool:
         case "contains":
             found = {str(row[0])[:10] for row in (record.rows if record else [])}
             return set(check["values"]) <= found
+        case "summary":
+            return check["field"] in summary and summary[check["field"]] == check["value"]
     raise ValueError(f"unknown check type {check['type']!r}")
 
 

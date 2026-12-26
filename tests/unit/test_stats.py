@@ -107,6 +107,13 @@ def test_outliers_use_a_robust_score_and_list_the_spikes(database: Path) -> None
     assert result["table"]["columns"] == ["day", "revenue", "robust_z", "side"]
 
 
+def test_durations_are_not_numbers_for_the_older_kinds_either(database: Path) -> None:
+    sql = "SELECT day, to_minutes(price::BIGINT) AS took FROM sales"
+
+    with pytest.raises(StatsError, match="date_diff"):
+        stats(database, "outliers", sql, "day", "took")
+
+
 def test_x_must_be_regular_periods_for_a_trend(database: Path) -> None:
     with pytest.raises(StatsError, match="date_trunc"):
         run_stats(database, "trend", "SELECT revenue AS r, revenue FROM sales LIMIT 9", "r",

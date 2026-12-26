@@ -69,3 +69,4 @@ decision, add a new ADR and mark the old one as superseded.
 | [0062](0062-deep-analysis.md) | Deep analysis plans an open question into parts, each a checked run, then a report | Accepted |
 | [0063](0063-dabench-second-benchmark.md) | InfiAgent-DABench as a second benchmark, through an eval-only adapter split by file | Accepted |
 | [0064](0064-column-locale.md) | Code infers how each column reads numbers and dates from all of its values | Accepted |
+| [0065](0065-statistical-tests.md) | Statistical tests: Welch or Shapiro-Wilk by default, the named test when the question names one | Accepted |

@@ -8,9 +8,10 @@ starts a sandbox. The method itself is code in da_agent.storage.stats and change
 
 import datetime as dt
 import itertools
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any, Protocol, get_args
+from typing import Any, Protocol, cast, get_args
 
 import sqlglot
 from pydantic import ValidationError
@@ -18,7 +19,7 @@ from sqlglot import exp
 from sqlglot.errors import ParseError
 
 from da_agent.llm.types import ToolSpec
-from da_agent.runner.runner import DateSpan, StatsKind, StatsResult
+from da_agent.runner.runner import DateSpan, StatsKind, StatsResult, StatsTest
 
 ANALYZE = "analyze"
 ANALYZE_KINDS: tuple[str, ...] = get_args(StatsKind)
@@ -31,7 +32,43 @@ MAX_AGES = 5
 # The bounds StatsRun enforces, checked here so the model gets a message instead of a crash.
 MAX_NAME_CHARS, MAX_AGE_DAYS = 200, 100_000
 
+# The tests each kind offers, its default first. da_agent.storage.hypothesis runs them.
+TESTS: dict[str, tuple[str, ...]] = {
+    "compare_groups": ("welch", "student", "anova", "mann_whitney", "kruskal"),
+    "distribution": ("shapiro", "ks", "dagostino"),
+}
+# What a small model writes when it means "you choose".
+NO_TEST = ("", "auto", "default", "none")
+# Common names of a test, after lower case and with every run of other characters as "_". A plain
+# t-test is Welch's. Wilcoxon is left out: it can mean a paired test, which is not offered.
+TEST_NAMES: dict[str, StatsTest] = {
+    "t": "welch", "ttest": "welch", "welch_s_t": "welch", "welch_t": "welch", "welchs_t": "welch",
+    "welch_anova": "welch", "welch_s_anova": "welch",
+    "student_s_t": "student", "student_t": "student", "students_t": "student",
+    "one_way_anova": "anova", "oneway_anova": "anova", "f": "anova",
+    "mann_whitney_u": "mann_whitney", "mannwhitneyu": "mann_whitney",
+    "kruskal_wallis": "kruskal", "kruskal_wallis_h": "kruskal",
+    "shapiro_wilk": "shapiro", "kolmogorov_smirnov": "ks",
+    "d_agostino": "dagostino", "d_agostino_pearson": "dagostino",
+}  # fmt: skip
+
 CHANGE_GUIDANCE = "These are where the change happened, not why it happened; say so in the answer."
+# What the result cannot say by itself, sent with it.
+GUIDANCE: dict[str, str] = {
+    "explain_change": CHANGE_GUIDANCE,
+    "compare_groups": (
+        "Give the size of the difference before the p-value. Significant means the difference is "
+        "unlikely to be chance, not that it is large, and not why it is there. Not significant "
+        "means the data does not show a difference, not that the groups are equal. When compares "
+        "is 'ranks', say which group tends to be higher and give the medians, not the averages. "
+        "A p_value of 0.0 means below 0.0001."
+    ),
+    "distribution": (
+        "normal is false when the test rejects a normal distribution at 0.05. In a large sample "
+        "even a small departure is rejected, so describe the shape and skewness too. normal true "
+        "means only that the data does not rule it out. A p_value of 0.0 means below 0.0001."
+    ),
+}
 
 _RANGE = {
     "type": "object",
@@ -42,7 +79,8 @@ ANALYZE_SPEC = ToolSpec(
     name=ANALYZE,
     description=(
         "Run a fixed analysis on one query's result. Code picks the method and reads every row "
-        "the query returns, so aggregate to the level you want first. Kinds: "
+        "the query returns, so aggregate to the level you want first "
+        "(except for compare_groups and distribution). Kinds: "
         "'explain_change': where did a sum or count change between two periods? x is a date, y "
         "a SUM or COUNT, and dimensions are 1 to 4 columns that could explain the change, such "
         "as branch, channel, or category. before and after are date ranges from the periods "
@@ -54,6 +92,9 @@ ANALYZE_SPEC = ToolSpec(
         "'balance': what remains at the end of a day, such as debt still owed or stock on hand: "
         "one row per movement, x its date, y its amount signed + when it raises the balance and "
         "- when it lowers it, and as_of the day. "
+        "'compare_groups': is the difference in y between groups real or chance? x is the group; "
+        "return one row per thing compared, such as an order, not averages. 'distribution': the "
+        "shape of y: skewness, kurtosis, and whether it is normal; one row per value. "
         "Unfinished first or last periods are left out for you. Answer with the numbers it "
         "returns."
     ),
@@ -108,6 +149,17 @@ ANALYZE_SPEC = ToolSpec(
                     "[7, 15] for 0-7, 8-15, and over 15; needs opened."
                 ),
             },
+            "test": {
+                "type": "string",
+                "enum": list(get_args(StatsTest)),
+                "description": (
+                    "compare_groups and distribution only, and only when the question names a "
+                    "test. compare_groups: welch (any t-test without more detail), student, "
+                    "anova (a one-way ANOVA), mann_whitney, "
+                    "kruskal; distribution: ks (Kolmogorov-Smirnov), dagostino. Otherwise leave "
+                    "it out: the default is welch, or shapiro for distribution."
+                ),
+            },
         },
         "required": ["kind", "sql", "x", "y"],
     },
@@ -119,6 +171,9 @@ ANALYSIS_GUIDE = (
     "(explain_change), for a trend or growth, a forecast, a correlation, or outliers, call "
     "analyze and answer with its numbers. For what remains at the end of a day (debt still "
     "owed, stock on hand, a batch left), call analyze with kind 'balance'. "
+    "For whether a difference between groups is real or could be chance, use 'compare_groups'; "
+    "for the shape of a column, 'distribution'. Which group is higher, without asking whether it "
+    "is real, is a ranking for run_sql. "
     "Do not judge these by reading rows through run_sql: "
     "its results are cut to a few dozen rows. For a single total, count, or ranking, run_sql "
     "is enough."
@@ -153,6 +208,21 @@ BALANCE_DIRECTIVE = (
 )
 
 
+COMPARE_DIRECTIVE = (
+    "This question asks whether groups really differ: call analyze with kind 'compare_groups' "
+    "and a query that returns one row per thing compared (an order, a customer, a day), with x "
+    "its group and y its number. Do not average in the query. Give test only when the question "
+    "names one. Answer with the numbers it returns, the size of the difference first. Do not "
+    "compute a test in run_sql."
+)
+DISTRIBUTION_DIRECTIVE = (
+    "This question asks about the shape of a column: call analyze with kind 'distribution' and a "
+    "query that returns y, one row per value. Give test only when the question names one. Answer "
+    "with the numbers it returns. Do not compute a test in run_sql: the database has no test "
+    "functions."
+)
+
+
 class AnalyzeArgumentError(ValueError):
     """The analyze arguments are unusable. The message tells the model how to fix them."""
 
@@ -170,6 +240,7 @@ class AnalyzeRequest:
     as_of: dt.date | None = None
     opened: str | None = None
     ages: tuple[int, ...] = ()
+    test: StatsTest | None = None
 
 
 class StatsDataset(Protocol):
@@ -189,6 +260,7 @@ class StatsDataset(Protocol):
         as_of: dt.date | None = None,
         opened: str | None = None,
         ages: Sequence[int] = (),
+        test: StatsTest | None = None,
     ) -> StatsResult: ...
 
 
@@ -218,12 +290,17 @@ def parse_analyze(arguments: dict[str, Any]) -> AnalyzeRequest:
     if kind not in ANALYZE_KINDS:
         raise AnalyzeArgumentError(f"kind must be one of {list(ANALYZE_KINDS)}")
     sql, x, y = arguments.get("sql"), arguments.get("x"), arguments.get("y")
+    if kind == "distribution":
+        x = y  # A distribution has no x, whatever the model wrote there.
     if not all(isinstance(value, str) and value.strip() for value in (sql, x, y)):
         raise AnalyzeArgumentError("sql, x, and y are required strings")
     periods = arguments.get("periods", 1)
     if isinstance(periods, bool) or not isinstance(periods, int) or not 1 <= periods <= MAX_HORIZON:
         raise AnalyzeArgumentError(f"periods must be a whole number from 1 to {MAX_HORIZON}")
-    request = AnalyzeRequest(kind=kind, sql=str(sql), x=str(x), y=str(y), periods=periods)
+    test = _parse_test(kind, arguments.get("test"))
+    request = AnalyzeRequest(
+        kind=kind, sql=str(sql), x=str(x), y=str(y), periods=periods, test=test
+    )
     if kind == "balance":
         return _parse_balance(request, arguments)
     if kind != "explain_change":
@@ -247,6 +324,22 @@ def parse_analyze(arguments: dict[str, Any]) -> AnalyzeRequest:
         after=_span(arguments.get("after"), "after"),
         periods=periods,
     )
+
+
+def _parse_test(kind: str, value: Any) -> StatsTest | None:
+    """The test the question names, or None for the kind's default."""
+    if value is None or (isinstance(value, str) and value.strip().lower() in NO_TEST):
+        return None
+    if kind not in TESTS:
+        raise AnalyzeArgumentError(f"test is only for {' and '.join(TESTS)}; leave it out")
+    name = re.sub(r"[^a-z0-9]+", "_", str(value).lower()).strip("_")
+    name = name.removesuffix("_test")
+    name = TEST_NAMES.get(name, name)
+    if name not in TESTS[kind]:
+        raise AnalyzeArgumentError(
+            f"for {kind}, test must be one of {list(TESTS[kind])}, or left out"
+        )
+    return cast(StatsTest, name)
 
 
 def _parse_balance(request: AnalyzeRequest, arguments: dict[str, Any]) -> AnalyzeRequest:
@@ -316,6 +409,7 @@ def request_json(request: AnalyzeRequest) -> dict[str, Any]:
         "as_of": request.as_of.isoformat() if request.as_of else None,
         "opened": request.opened,
         "ages": list(request.ages),
+        "test": request.test,
     }
 
 
@@ -394,6 +488,10 @@ def analysis_directive(kind: str) -> str:
         return CHANGE_DIRECTIVE
     if kind == "balance":
         return BALANCE_DIRECTIVE
+    if kind == "compare_groups":
+        return COMPARE_DIRECTIVE
+    if kind == "distribution":
+        return DISTRIBUTION_DIRECTIVE
     if kind in ANALYZE_KINDS:
         return KIND_DIRECTIVE.format(kind=kind)
     return ""

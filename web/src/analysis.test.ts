@@ -7,6 +7,7 @@ import {
   drillFollowUp,
   evidenceAnalyses,
   noteText,
+  pLabel,
   whyChangedFollowUp,
 } from "./analysis";
 import { en } from "./i18n/en";
@@ -210,10 +211,123 @@ describe("balance headline", () => {
   });
 });
 
+describe("statistical tests", () => {
+  const compared = {
+    kind: "compare_groups" as const,
+    arguments: { x: "day_type", y: "amount" },
+    summary: {
+      groups: 2, highest: "weekend", lowest: "weekday", difference: 6000, difference_percent: 12,
+      p_value: 0.0031, significant: true,
+    } as Record<string, unknown>,
+    notes: [],
+  };
+  const withSummary = (changes: Record<string, unknown>) => ({
+    ...compared,
+    summary: { ...compared.summary, ...changes },
+  });
+
+  it("says how much two groups differ before the p-value", () => {
+    expect(analysisHeadline(compared, en)).toBe(
+      "amount: weekend averages 12% more than weekday. This is unlikely to be chance (p = 0.0031).",
+    );
+    expect(analysisHeadline(compared, vi)).toBe(
+      "amount: weekend trung bình cao hơn weekday 12%. Khó có khả năng là ngẫu nhiên (p = 0,0031).",
+    );
+  });
+
+  it("shows a small difference as itself when there is no percent", () => {
+    const small = withSummary({ difference: 0.0042, difference_percent: null });
+    expect(analysisHeadline(small, en)).toContain("weekend averages 0.0042 more than weekday.");
+    expect(analysisHeadline(small, vi)).toContain("cao hơn weekday 0,0042.");
+  });
+
+  it("names the ends of three or more groups", () => {
+    const three = withSummary({ groups: 3, highest: "A", lowest: "B", p_value: 0, compares: "means" });
+    expect(analysisHeadline(three, en)).toBe(
+      "amount differs between 3 groups: the average is highest in A and lowest in B, a gap of 12%. This is unlikely to be chance (p < 0.0001).",
+    );
+    expect(analysisHeadline(three, vi)).toBe(
+      "amount khác nhau giữa 3 nhóm: trung bình cao nhất ở A, thấp nhất ở B, chênh 12%. Khó có khả năng là ngẫu nhiên (p < 0,0001).",
+    );
+  });
+
+  it("words a rank test by ranks and medians, never averages", () => {
+    const ranks = withSummary({
+      compares: "ranks", highest: "store", lowest: "shopee", highest_median: 65.5, lowest_median: 50.5,
+      difference: undefined, difference_percent: undefined,
+    });
+    expect(analysisHeadline(ranks, en)).toBe(
+      "amount tends to be higher in store than in shopee (medians 65.5 and 50.5). This is unlikely to be chance (p = 0.0031).",
+    );
+    expect(analysisHeadline(ranks, vi)).toBe(
+      "amount ở store thường cao hơn ở shopee (trung vị 65,5 và 50,5). Khó có khả năng là ngẫu nhiên (p = 0,0031).",
+    );
+    const three = { ...ranks, summary: { ...ranks.summary, groups: 3 } };
+    expect(analysisHeadline(three, en)).toContain("tends to be highest in store and lowest in shopee (medians 65.5 and 50.5).");
+    expect(analysisHeadline(three, vi)).toContain("thường cao nhất ở store, thấp nhất ở shopee (trung vị 65,5 và 50,5).");
+  });
+
+  it("never says that groups are the same", () => {
+    const chance = withSummary({ groups: 3, p_value: 0.41, significant: false });
+    expect(analysisHeadline(chance, en)).toBe(
+      "The data does not show a real difference in amount between 3 groups (p = 0.41).",
+    );
+    expect(analysisHeadline(chance, vi)).toBe(
+      "Dữ liệu chưa cho thấy khác biệt thật về amount giữa 3 nhóm (p = 0,41).",
+    );
+  });
+
+  it("describes the shape of a column", () => {
+    const skewed = {
+      kind: "distribution" as const,
+      arguments: { x: "amount", y: "amount" },
+      summary: { shape: "right-skewed", normal: false, rows: 10234 } as Record<string, unknown>,
+      notes: [],
+    };
+    const normal = { ...skewed, summary: { shape: "symmetric", normal: true, rows: 24 } };
+    expect(analysisHeadline(skewed, en)).toBe(
+      "amount is right-skewed and not normally distributed (10,234 values).",
+    );
+    expect(analysisHeadline(skewed, vi)).toBe(
+      "amount lệch phải và không theo phân phối chuẩn (10.234 giá trị).",
+    );
+    expect(analysisHeadline(normal, en)).toBe(
+      "amount is symmetric, and the data does not rule out a normal distribution (24 values).",
+    );
+    expect(analysisHeadline(normal, vi)).toBe(
+      "amount đối xứng, và dữ liệu không bác bỏ phân phối chuẩn (24 giá trị).",
+    );
+  });
+
+  it("does not call a tiny significant difference 0%", () => {
+    const tiny = withSummary({ difference: 21, difference_percent: 0.04 });
+    expect(analysisHeadline(tiny, en)).toContain("weekend averages 21 more than weekday.");
+  });
+
+  it("names both tests and their p-values when they disagree", () => {
+    const params = { test: "mann_whitney", p_value: 0, default_test: "welch", default_p_value: 0.2828 };
+    const note = { code: "default_disagrees", params, text: "fallback" };
+    expect(noteText(note, en)).toContain("(Mann-Whitney) and the default (Welch) disagree: p < 0.0001 against p = 0.2828.");
+    expect(noteText(note, vi)).toContain("p < 0,0001 so với p = 0,2828.");
+  });
+
+  it("never shows a p-value of zero", () => {
+    expect(pLabel(0, en)).toBe("p < 0.0001");
+    expect(pLabel(0.0199, vi)).toBe("p = 0,0199");
+  });
+
+  it("explains the method of every kind in both languages", () => {
+    for (const kind of ["compare_groups", "distribution"]) {
+      expect(en.analysis.methods[kind]).toBeTruthy();
+      expect(vi.analysis.methods[kind]).toBeTruthy();
+    }
+  });
+});
+
 describe("notes", () => {
   it("every note code has a translation in both languages", () => {
     for (const code of NOTE_CODES) {
-      const note = { code, params: { period: "2026-11", data_start: "2026-01-15", data_end: "2026-11-26", count: 2, grain: "month", column: "revenue", start: "2026-01-01", end: "2026-11-26", rows: 3, items: 2, total: -20, as_of: "2025-11-12" }, text: "fallback" };
+      const note = { code, params: { period: "2026-11", data_start: "2026-01-15", data_end: "2026-11-26", count: 2, grain: "month", column: "revenue", start: "2026-01-01", end: "2026-11-26", rows: 3, items: 2, total: -20, as_of: "2025-11-12", test: "student", p_value: 0.03, default_test: "welch", default_p_value: 0.2828 }, text: "fallback" };
       expect(noteText(note, en)).not.toBe("fallback");
       expect(noteText(note, vi)).not.toBe("fallback");
     }

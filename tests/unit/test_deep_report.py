@@ -328,3 +328,23 @@ def test_the_fallback_keeps_why_the_report_failed() -> None:
 def test_space_grouped_thousands_may_have_decimals() -> None:
     """Run 2 (2026-12-01): "4 555 500.0" was read as 4 555 and 500.0."""
     assert values("giảm 4\u202f555\u202f500.0 đồng") == [[4_555_500.0]]
+
+
+def test_a_report_may_state_a_p_value_its_threshold_and_the_interval() -> None:
+    summary = {"difference": 26, "p_value": 0.0, "p_below": 0.0001, "alpha": 0.05,
+               "ci_low": 6.55, "ci_high": 45.45, "confidence_percent": 95}  # fmt: skip
+    query = QueryRecord(
+        sql="SELECT 1", columns=[], rows=[],
+        analysis={"kind": "compare_groups", "summary": summary},
+    )  # fmt: skip
+    part = PartOutcome(
+        question="Khác biệt có thật không?", analysis="compare_groups", stop_reason="answered",
+        answer=AgentAnswer(kind="text", value="yes"), queries=[query],
+    )  # fmt: skip
+    text = "Chênh 26 (khoảng tin cậy 95%: 6,55 đến 45,45), p < 0,0001, dưới ngưỡng 0,05."
+
+    _, problems = check_report(
+        {"summary": text, "findings": [{"part": 1, "text": text}], "caveat": ""}, [part]
+    )
+
+    assert problems == []

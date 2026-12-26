@@ -32,6 +32,27 @@ export interface CorrelationWords {
   positive: boolean;
   r: string;
 }
+export interface CompareWords {
+  measure: string;
+  groups: number;
+  highest: string;
+  lowest: string;
+  /** A percentage, or an amount when there is none. */
+  difference: string;
+  /** The medians of the highest and lowest group for a test on ranks, which says nothing about
+   * averages; null for a test on means. */
+  medians: [string, string] | null;
+  significant: boolean;
+  p: string;
+}
+
+export interface DistributionWords {
+  measure: string;
+  shape: string;
+  normal: boolean;
+  rows: string;
+}
+
 export interface DrillWords {
   measure: string;
   segment: string;
@@ -51,6 +72,19 @@ const AGGREGATES: Record<string, string> = {
   max: "highest",
   median: "median",
 };
+
+function compareWords(p: CompareWords): string {
+  const { measure, groups, highest, lowest } = p;
+  if (p.medians) {
+    const medians = `(medians ${p.medians[0]} and ${p.medians[1]})`;
+    return groups === 2
+      ? `${measure} tends to be higher in ${highest} than in ${lowest} ${medians}.`
+      : `${measure} differs between ${groups} groups: it tends to be highest in ${highest} and lowest in ${lowest} ${medians}.`;
+  }
+  return groups === 2
+    ? `${measure}: ${highest} averages ${p.difference} more than ${lowest}.`
+    : `${measure} differs between ${groups} groups: the average is highest in ${highest} and lowest in ${lowest}, a gap of ${p.difference}.`;
+}
 
 export const en = {
   locale: "en-US",
@@ -671,6 +705,10 @@ export const en = {
       outliers: "A score from the median; values far from it stand out.",
       balance:
         "Signed movements added up to the end of the day for each item; only items above zero count, so an overpaid item never offsets another.",
+      compare_groups:
+        "Compares the group averages with a test that does not assume equal spread (Welch), unless the question names another.",
+      distribution:
+        "Skewness and kurtosis over every value, with a normality test (Shapiro-Wilk unless the question names another).",
     } as Record<string, string>,
     other: "Other",
     blank: "(blank)",
@@ -703,6 +741,14 @@ export const en = {
     outliersHeadline: (p: { count: string; measure: string }) => `${p.count} unusual values of ${p.measure}.`,
     balanceHeadline: (p: { total: string; items: string; day: string }) =>
       `${p.total} remains in ${p.items} items at the end of ${p.day}.`,
+    compareHeadline: (p: CompareWords) =>
+      !p.significant
+        ? `The data does not show a real difference in ${p.measure} between ${p.groups} groups (${p.p}).`
+        : `${compareWords(p)} This is unlikely to be chance (${p.p}).`,
+    distributionHeadline: (p: DistributionWords) =>
+      p.normal
+        ? `${p.measure} is ${p.shape}, and the data does not rule out a normal distribution (${p.rows} values).`
+        : `${p.measure} is ${p.shape} and not normally distributed (${p.rows} values).`,
     notes: {
       unfinished_first: (p: NoteParams) => `${p.period} is left out: the data starts on ${p.data_start}.`,
       unfinished_last: (p: NoteParams) => `${p.period} is left out: the data ends on ${p.data_end}.`,
@@ -721,6 +767,19 @@ export const en = {
       no_group: (p: NoteParams) => `${p.items} open items have no group; their ${p.total} counts in the total.`,
       group_changed: (p: NoteParams) => `${p.items} items appear in more than one group; each counts in its latest.`,
       no_opened: (p: NoteParams) => `${p.items} open items have no start date, so they are in no age group.`,
+      default_disagrees: (p: NoteParams) =>
+        `The test asked for (${p.test}) and the default (${p.default_test}) disagree: ${p.p_value} against ${p.default_p_value}. Read the result with care.`,
+      welch_undefined: (_: NoteParams) => "One group never varies, so Brown-Forsythe's ANOVA, which also allows unequal spread, was used.",
+      means_differ: (p: NoteParams) =>
+        `${p.highest} has the highest average, but this test compares ranks: a few very large values can raise an average.`,
+      small_groups: (p: NoteParams) =>
+        `${p.count} groups have fewer than 30 rows, so the p-value is less reliable.`,
+      large_sample: (p: NoteParams) =>
+        `With ${p.rows} values, the p-value is approximate; look at the shape too.`,
+      ks_estimated: (_: NoteParams) =>
+        "The mean and spread came from the same data, so this p-value is too high.",
+      missing_groups: (p: NoteParams) => `${p.count} rows have no ${p.column}; they are left out.`,
+      single_row_groups: (p: NoteParams) => `${p.count} groups have only one row and are left out.`,
     } as Record<string, (p: NoteParams) => string>,
   },
 };

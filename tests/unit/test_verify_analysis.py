@@ -164,3 +164,13 @@ def test_a_record_round_trips_through_json() -> None:
     result = AgentResult(queries=[record])
 
     assert result_from_json(result_to_json(result)).queries == [record]
+
+
+def test_below_a_ten_thousandth_traces_to_a_statistical_test() -> None:
+    """The guidance says to write a p_value of 0.0 as below 0.0001."""
+    summary = {"p_value": 0.0, "p_below": 0.0001, "alpha": 0.05, "confidence_percent": 95}
+    messages = conversation(
+        ("analyze", CHANGE_SQL, analysis_payload(kind="compare_groups", summary=summary))
+    )
+
+    assert answer_problems(AgentAnswer("number", 0.0001), messages, queries_ok=1) == []

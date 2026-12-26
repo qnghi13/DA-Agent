@@ -669,3 +669,17 @@ def test_stats_sends_balance_arguments_as_json(config: RunnerConfig) -> None:
 def test_a_stats_run_takes_at_most_five_ages() -> None:
     with pytest.raises(ValidationError):
         change_run(analysis="balance", ages=[1, 2, 3, 4, 5, 6])
+
+
+def test_stats_sends_the_test_as_json(config: RunnerConfig) -> None:
+    calls: list = []
+    runner = sql_runner(config, Captured(0, b'{"kind": "x"}', b"", truncated=False), calls)
+
+    runner.stats(change_run(analysis="compare_groups", test="kruskal"))
+
+    assert json.loads(calls[0]["input"])["test"] == "kruskal"
+
+
+def test_a_stats_run_refuses_an_unknown_test() -> None:
+    with pytest.raises(ValidationError):
+        change_run(analysis="compare_groups", test="t-test")

@@ -98,6 +98,7 @@ def run_stats(request: dict) -> int:
             as_of=day(request.get("as_of")),
             opened=str(request["opened"]) if request.get("opened") else None,
             ages=[int(limit) for limit in request.get("ages", [])],
+            test=str(request["test"]) if request.get("test") else None,
         )
     except StatsError as error:
         result = {"error": str(error), "error_kind": error.kind}

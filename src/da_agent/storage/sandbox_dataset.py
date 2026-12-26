@@ -16,7 +16,15 @@ from sqlglot.errors import ParseError
 
 from da_agent.ingestion.build import BuildReport, ColumnBuild, TableBuild
 from da_agent.ingestion.status_groups import BLANK_TOKEN, STATUS_LABELS
-from da_agent.runner.runner import DateSpan, SqlResult, SqlRun, StatsKind, StatsResult, StatsRun
+from da_agent.runner.runner import (
+    DateSpan,
+    SqlResult,
+    SqlRun,
+    StatsKind,
+    StatsResult,
+    StatsRun,
+    StatsTest,
+)
 from da_agent.security.sql_guard import SqlRejectedError, validate_select
 from da_agent.storage.sqlite_dataset import (
     Column,
@@ -163,6 +171,7 @@ class SandboxDataset:
         as_of: dt.date | None = None,
         opened: str | None = None,
         ages: Sequence[int] = (),
+        test: StatsTest | None = None,
     ) -> StatsResult:
         """Run a fixed analysis (ADR 0051) on a guarded query, or raise QueryError. The dates the
         data covers come from the build report, so code can refuse a range that runs past them
@@ -186,6 +195,7 @@ class SandboxDataset:
                 as_of=as_of,
                 opened=opened,
                 ages=list(ages),
+                test=test,
                 data_start=start,
                 data_end=end,
             )

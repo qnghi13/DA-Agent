@@ -53,8 +53,9 @@ def test_the_question_set_has_analyses_and_controls(generated: Path) -> None:
     questions = [json.loads(line) for line in (generated / QUESTIONS).read_text().splitlines()]
 
     kinds = [q["analysis"] for q in questions]
-    assert kinds.count("none") == 6 and len(questions) == 16
-    for kind in ("explain_change", "trend", "forecast", "correlation", "outliers"):
+    assert kinds.count("none") == 7 and len(questions) == 21
+    for kind in ("explain_change", "trend", "forecast", "correlation", "outliers",
+                 "compare_groups", "distribution"):  # fmt: skip
         assert kind in kinds
     assert all(q["as_of"] == "2026-11-26" and q["checks"] for q in questions)
 
@@ -194,6 +195,19 @@ def test_correlation_checks_sign_and_strength() -> None:
 
     assert score(asked, result(AgentAnswer("number", 0.7), strong)).outcome == "correct"
     assert score(asked, result(AgentAnswer("number", 0.2), weak)).outcome == "wrong"
+
+
+def test_a_summary_check_compares_one_field() -> None:
+    check = {"type": "summary", "field": "significant", "value": False}
+    asked = question("compare_groups", check)
+    answer = AgentAnswer(kind="text", value="no real difference")
+    chance = analysis("compare_groups", {"significant": False})
+    real = analysis("compare_groups", {"significant": True})
+
+    assert score(asked, result(answer, chance)).outcome == "correct"
+    assert score(asked, result(answer, real)).outcome == "wrong"
+    assert score(asked, result(answer, analysis("compare_groups", {}))).outcome == "wrong"
+    assert score(asked, result(answer)).outcome == "wrong"
 
 
 def test_text_contains_reads_any_answer_shape() -> None:

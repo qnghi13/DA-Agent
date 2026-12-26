@@ -77,7 +77,14 @@ class SqlResult(BaseModel):
     duration_seconds: float = 0.0
 
 
-StatsKind = Literal["explain_change", "trend", "forecast", "correlation", "outliers", "balance"]
+StatsKind = Literal[
+    "explain_change", "trend", "forecast", "correlation", "outliers", "balance",
+    "compare_groups", "distribution",
+]  # fmt: skip
+# The tests a question can name (ADR 0065): group tests, then normality tests.
+StatsTest = Literal[
+    "welch", "student", "anova", "mann_whitney", "kruskal", "shapiro", "ks", "dagostino"
+]
 
 
 class DateSpan(BaseModel):
@@ -118,6 +125,8 @@ class StatsRun(BaseModel):
     as_of: dt.date | None = None
     opened: str | None = Field(default=None, max_length=200)
     ages: list[Annotated[int, Field(ge=0, le=100_000)]] = Field(default_factory=list, max_length=5)
+    # compare_groups and distribution only: the test the question names, or None for the default.
+    test: StatsTest | None = None
     # The dates the data covers, so code can leave out unfinished periods.
     data_start: dt.date | None = None
     data_end: dt.date | None = None

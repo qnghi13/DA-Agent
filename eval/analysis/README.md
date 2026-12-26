@@ -10,8 +10,9 @@ whose answers are known in advance. No DataMate data.
   - drinks grow every month, every December sells more;
   - three days sell five times a normal day;
   - discount and quantity move together.
-- `questions.jsonl` has 16 questions: 10 need an analysis (2 per kind, one same-days comparison,
-  one drill-down), 6 are controls that need none. Each has checks code grades.
+- `questions.jsonl` has 21 questions: 14 need an analysis, and 7 are controls that need none. Each
+  has checks code grades. Five were added on 2026-12-26 for `compare_groups` and `distribution`
+  ([ADR 0065](../../docs/adr/0065-statistical-tests.md)), so compare older runs on the first 16.
 - `score.py` grades an answer: the right kind of analysis (none for a control), and its checks.
 - `spec.json` is the approved spec of the shop, so the build calls no model.
 
@@ -30,5 +31,6 @@ uv run --env-file .env python -m eval.analysis.deep --routes groq:openai/gpt-oss
 ```
 
 Results go to the output folder (`results.jsonl`, `metrics.json`); `eval/reports/` is gitignored.
-The exit criteria per attempt: the right kind on at least 8 of 10 analysis questions, 7 of 10
-correct, and at least 5 of 6 controls without an analysis.
+The exit criteria per attempt: the right kind on at least 11 of 14 analysis questions, 10 of 14
+correct, and at least 6 of 7 controls without an analysis. Before 2026-12-26, with 16 questions,
+they were 8 of 10, 7 of 10, and 5 of 6.

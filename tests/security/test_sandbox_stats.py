@@ -132,6 +132,33 @@ def test_balance_runs_in_the_sandbox(runner: Runner) -> None:
     assert result.summary["open_items"] == 2
 
 
+def test_group_tests_run_in_the_sandbox(runner: Runner) -> None:
+    """Q1 sells 100 then 50 a day, Q3 always 100, so Q3 is higher and does not vary."""
+    result = runner.stats(
+        StatsRun(
+            dataset_id="shop_1", analysis="compare_groups", test="student",
+            sql="SELECT branch, amount FROM sales", x="branch", y="amount",
+        )
+    )  # fmt: skip
+
+    assert result.status == "ok", result.error
+    assert (result.summary["test"], result.summary["groups"]) == ("student", 2)
+    assert result.summary["highest"] == "Q3" and result.summary["significant"] is True
+
+
+def test_a_million_values_are_described_in_the_memory_limit(runner: Runner) -> None:
+    result = runner.stats(
+        StatsRun(
+            dataset_id="shop_1", analysis="distribution",
+            sql="SELECT amount FROM big", x="amount", y="amount",
+        )
+    )  # fmt: skip
+
+    assert result.status == "ok", result.error
+    assert result.summary["rows"] == 1_000_000
+    assert [note["code"] for note in result.notes] == ["large_sample"]
+
+
 def test_insight_cards_run_in_the_sandbox(runner: Runner) -> None:
     """Cards from roles, through SandboxDataset and real sandboxes (docs/design 2026-12-01)."""
     from da_agent.ingestion.build import BuildReport, ColumnBuild, TableBuild

@@ -24,7 +24,28 @@ export const NOTE_CODES = [
   "no_group",
   "group_changed",
   "no_opened",
+  "default_disagrees",
+  "welch_undefined",
+  "means_differ",
+  "small_groups",
+  "large_sample",
+  "ks_estimated",
+  "missing_groups",
+  "single_row_groups",
 ] as const;
+
+/** The tests' names, the same in every language. */
+const TEST_NAMES: Record<string, string> = {
+  welch: "Welch",
+  student: "Student",
+  anova: "ANOVA",
+  brown_forsythe: "Brown-Forsythe",
+  mann_whitney: "Mann-Whitney",
+  kruskal: "Kruskal-Wallis",
+  shapiro: "Shapiro-Wilk",
+  ks: "Kolmogorov-Smirnov",
+  dagostino: "D'Agostino",
+};
 
 const TOTAL = "(total)";
 const OTHER = "(other)";
@@ -88,6 +109,19 @@ export function changeSegments(record: QueryRecord): { dimension: string; segmen
 export function formatNumber(value: unknown, m: Messages): string {
   if (typeof value !== "number" || !Number.isFinite(value)) return "";
   return value.toLocaleString(m.locale, { maximumFractionDigits: 2 });
+}
+
+/** A value in the measure's own units: a mean of 0.0042 is not shown as 0. */
+export function formatMeasure(value: unknown, m: Messages): string {
+  if (typeof value !== "number" || !Number.isFinite(value) || Math.abs(value) >= 1) return formatNumber(value, m);
+  return value.toLocaleString(m.locale, { maximumSignificantDigits: 4 });
+}
+
+/** A p-value is never zero; the analysis rounds it to 4 decimals. */
+export function pLabel(value: unknown, m: Messages): string {
+  const p = asNumber(value);
+  const shown = Math.max(p, 0.0001).toLocaleString(m.locale, { maximumFractionDigits: 4 });
+  return `p ${p < 0.0001 ? "<" : "="} ${shown}`;
 }
 
 export function segmentLabel(segment: string, m: Messages): string {
@@ -173,6 +207,30 @@ export function analysisHeadline(info: AnalysisInfo, m: Messages): string {
         items: formatNumber(s.open_items, m),
         day: String(s.as_of ?? ""),
       });
+    case "compare_groups": {
+      // A real but tiny difference would read as 0%, so it is shown in its own units.
+      const share = asNumber(s.difference_percent) >= 0.1 ? percent(s.difference_percent, m) : null;
+      return m.analysis.compareHeadline({
+        measure,
+        groups: asNumber(s.groups),
+        highest: String(s.highest ?? ""),
+        lowest: String(s.lowest ?? ""),
+        difference: share ?? formatMeasure(s.difference, m),
+        medians:
+          s.compares === "ranks"
+            ? [formatMeasure(s.highest_median, m), formatMeasure(s.lowest_median, m)]
+            : null,
+        significant: s.significant === true,
+        p: pLabel(s.p_value, m),
+      });
+    }
+    case "distribution":
+      return m.analysis.distributionHeadline({
+        measure,
+        shape: String(s.shape ?? ""),
+        normal: s.normal === true,
+        rows: formatNumber(s.rows, m),
+      });
     default:
       return "";
   }
@@ -181,7 +239,15 @@ export function analysisHeadline(info: AnalysisInfo, m: Messages): string {
 /** A note in the UI language; a code this web does not know shows the text the model read. */
 export function noteText(note: AnalysisNote, m: Messages): string {
   const translate = m.analysis.notes[note.code];
-  return translate ? translate(note.params) : note.text;
+  if (!translate) return note.text;
+  if (note.code !== "default_disagrees") return translate(note.params);
+  const { test, p_value, default_test, default_p_value } = note.params;
+  return translate({
+    test: TEST_NAMES[String(test)] ?? test,
+    p_value: pLabel(p_value, m),
+    default_test: TEST_NAMES[String(default_test)] ?? default_test,
+    default_p_value: pLabel(default_p_value, m),
+  });
 }
 
 function dateLabel(value: string, monthly: boolean): string {

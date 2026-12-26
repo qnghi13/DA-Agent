@@ -138,6 +138,15 @@ def _first_forecast(result: dict[str, Any]) -> float:
     return next(row[2] for row in result["table"]["rows"] if row[1] is None)
 
 
+def _expected(result: dict[str, Any], **fields: Any) -> list[dict[str, Any]]:
+    """One check per summary field. Stops when the data no longer holds what a question needs."""
+    found = {name: result["summary"].get(name) for name in fields}
+    if found != fields:
+        raise RuntimeError(f"expected {fields} in the data, found {found}")
+    return [{"type": "summary", "field": name, "value": value} for name, value in fields.items()]
+
+
+ORDER_VALUES = "SELECT {group} AS grp, amount FROM orders WHERE status = 'completed'{where}"
 DAILY = (
     "SELECT order_date AS day, branch, category, channel, SUM(amount) AS revenue FROM orders "
     "WHERE status = 'completed' GROUP BY ALL"
@@ -176,6 +185,17 @@ def _questions(database: Path, rows: list[dict[str, Any]]) -> list[dict[str, Any
     outliers = _stats(database, "outliers",
                       "SELECT order_date AS day, SUM(amount) AS revenue FROM orders WHERE "
                       "status = 'completed' GROUP BY 1", "day", "revenue")  # fmt: skip
+    food_drinks = ORDER_VALUES.format(
+        group="category", where=" AND category IN ('Đồ ăn', 'Đồ uống')"
+    )
+    by_category = _stats(database, "compare_groups", food_drinks, "grp", "amount")
+    weekend = ORDER_VALUES.format(group="isodow(order_date) >= 6", where="")
+    by_weekend = _stats(database, "compare_groups", weekend, "grp", "amount")
+    branches = ORDER_VALUES.format(group="branch", where="")
+    by_branch = _stats(database, "compare_groups", branches, "grp", "amount", test="anova")
+    order_shape = _stats(database, "distribution", branches, "amount", "amount")
+    all_categories = ORDER_VALUES.format(group="category", where="")
+    dearest = _stats(database, "compare_groups", all_categories, "grp", "amount")["summary"]
     found_days = {row[0] for row in outliers["table"]["rows"]}
     planted = sorted(d.isoformat() for d in OUTLIER_DAYS)
     if not set(planted) <= found_days:
@@ -236,6 +256,30 @@ def _questions(database: Path, rows: list[dict[str, Any]]) -> list[dict[str, Any
                      "min_strength": "moderate"}]},
         {"id": "outliers-days", "question": "Có ngày nào doanh thu cao bất thường không?",
          "analysis": "outliers", "checks": [{"type": "contains", "values": planted}]},
+        {"id": "compare-category",
+         "question": (
+             "Giá trị đơn hoàn thành của nhóm Đồ ăn và nhóm Đồ uống khác nhau thật hay chỉ do "
+             "ngẫu nhiên?"
+         ),
+         "analysis": "compare_groups",
+         "checks": _expected(by_category, significant=True, highest="Đồ ăn")},
+        {"id": "compare-weekend",
+         "question": (
+             "Is the average completed order really larger on weekends than on weekdays, or could "
+             "it be chance?"
+         ),
+         "analysis": "compare_groups", "checks": _expected(by_weekend, significant=False)},
+        {"id": "compare-anova",
+         "question": (
+             "Dùng ANOVA một chiều, kiểm tra giá trị đơn hoàn thành có khác nhau giữa các chi "
+             "nhánh không."
+         ),
+         "analysis": "compare_groups",
+         "checks": _expected(by_branch, test="anova", significant=False)},
+        {"id": "shape-amount",
+         "question": "Giá trị đơn hoàn thành có theo phân phối chuẩn không, hay bị lệch?",
+         "analysis": "distribution",
+         "checks": _expected(order_shape, normal=False, shape="right-skewed")},
         {"id": "control-sep", "question": "Tổng doanh thu tháng 9/2026 là bao nhiêu?",
          "analysis": "none",
          "checks": [{"type": number, "tolerance": 0.005,
@@ -263,6 +307,10 @@ def _questions(database: Path, rows: list[dict[str, Any]]) -> list[dict[str, Any
          "analysis": "none",
          "checks": [{"type": number, "tolerance": 0.005,
                      "value": revenue(lambda r: r["order_date"].startswith("2025"))}]},
+        {"id": "control-category",
+         "question": "Nhóm hàng nào có giá trị trung bình mỗi đơn hoàn thành cao nhất?",
+         "analysis": "none",
+         "checks": [{"type": "text_contains", "value": dearest["highest"]}]},
     ]  # fmt: skip
 
 
