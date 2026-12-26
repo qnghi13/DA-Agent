@@ -5,7 +5,7 @@ Loaded into every session; keep it under 60 lines and replace stale content. **L
 what it finds. Built before: B fixed analyses, C insight cards, D deep analysis. The Zalo
 challenge ended 2026-11-25: its limits no longer apply; its data stays private.
 ## Next step
-- **Statistical tests** (ADR 0065, note 38, design + plan 2026-12-26), branch `statistical-tests`:
+- **Statistical tests** (ADR 0065, note 38, design + plan 2026-12-26), on `main`:
   `analyze` gains `compare_groups` and `distribution`. Analysis eval run 1 ($0.048): right kind 13,
   12, 11 of 14; correct 11, 9, 9 (bar 10): not passed. Prompt fixed; new questions 11/12 ($0.019).
   DABench dev ($0.144): 7 of 13 reachable (bar 8: **not passed**, test split not run), total 69 ->
