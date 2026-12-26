@@ -12,6 +12,7 @@ challenge ended 2026-11-25: its limits no longer apply; its data stays private.
   73/118 (noise). In 5 of 6 misses the test was right and the answer was lost afterwards.
 - **Next: answers with several parts** (3 dropped the conclusion, 1 refused 7 times for its format;
   `answer_format` is the top tool error, 75). Then a dev rerun, the test split, v0.2.0.
+  Proposed after: public demo, DABench ablation, case study. README has DABench (2026-12-26).
 - **Column locale** (ADR 0064, note 37, design + plan 2026-12-25): final review done, its 4 fixes
   in. Code infers each column's decimal mark and date order from all values; English dates, ISO
   `Z`, unix time. $0 rebuilds: DataMate dev 0/1,180 columns changed; DABench misread columns
@@ -20,9 +21,8 @@ challenge ended 2026-11-25: its limits no longer apply; its data stays private.
   images `:locale`, `:locale-base` are local. Open: review finding #5 (rebuild flags reading
   changes) as its own task.
 - **InfiAgent-DABench** (ADR 0063, note 36): `eval/dabench/`, split by file (dev 118 / test 139,
-  test aggregates only). Run 1: 38.9% (100/257), $0.442; 57.1% on answered = official script
-  (parity). Reports in `docs/eval/README.md`.
-- VietNorm question normalization: measured, dropped; `--question-text` stays for text ablations.
+  test aggregates only). Run 1: 38.9% (100/257), $0.442; official script agrees (parity).
+- VietNorm normalization: measured, dropped; `--question-text` stays.
 - **Deep analysis** (ADR 0062, note 35) on `main`: plan 1-6 parts, each a checked
   run, then a report whose numbers code traces to the parts. Run 2 found 2/5 planted effects.
 - On `main`: insight cards (0061; no real roles run, ~$0.10 open), balance analysis (0060; no

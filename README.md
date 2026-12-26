@@ -12,9 +12,9 @@ that produced them. The UI is in English and Vietnamese.
 **Stack:** Python 3.12, LangGraph with a Postgres checkpointer, FastAPI, Pydantic, DuckDB, sqlglot,
 Vega-Lite, React with Vite and TypeScript, OpenTelemetry with Phoenix, Prometheus, Docker Compose.
 
-> **Status:** a learning and portfolio project, complete for its plan: agent, ingestion, sandbox,
-> HTTP API, web UI, operator dashboard, and Docker Compose packaging work and are tested. It has not
-> run in production.
+> **Status:** a learning and portfolio project. The agent, ingestion, sandbox, HTTP API, web UI,
+> operator dashboard, and Docker Compose packaging work and are tested. It has not run in
+> production.
 
 https://github.com/user-attachments/assets/778b628c-d963-4e9e-9d9c-96c050f006b6
 
@@ -40,6 +40,11 @@ questions in English and Vietnamese, and see the SQL behind each answer.*
   abstention, so the agent abstains rather than guess. On 150 questions from 6 shops held out from
   development and run once (v0.1.0), 60% correct and 9% abstained, at about $0.002 and 6 seconds
   (median) per question with `gpt-oss-20b` ([Evaluation](#evaluation)).
+- **Tested outside its home domain.** The agent was built on Vietnamese shop data, then run
+  unchanged on InfiAgent-DABench: English CSV files from finance, health, energy, and more. The
+  first run exposed faults in how files were read. After fixing them on the dev split, accuracy on
+  the test split rose from 37% to 55%
+  ([InfiAgent-DABench](#infiagent-dabench-other-domains)).
 - **Generated code never runs on the host.** File parsing and every SQL query run in containers
   without network or secrets, behind a read-only SQL guard. Escape attempts are tests.
 - **Answers are checked by code, not by another model.** Numbers must come from query results,
@@ -50,13 +55,14 @@ questions in English and Vietnamese, and see the SQL behind each answer.*
   breaker for model providers, cancel, and deadlines.
 - **Operable.** OpenTelemetry traces, a cost ledger per model call, an audit log, an operator
   dashboard, and Prometheus SLO alerts.
-- **Decisions on record.** 51 [architecture decision records](docs/adr/README.md), a
-  [threat model](docs/threat-model.md), and about 1,900 Python and 160 web tests in CI.
+- **Decisions on record.** 65 [architecture decision records](docs/adr/README.md), a
+  [threat model](docs/threat-model.md), and about 2,700 Python and 200 web tests in CI.
 
 What measuring taught: clean data mattered as much as the agent. On one shop with many double
-entries, removing the ones code can prove took correct answers from 3 to 16 of 30, while the
-LangGraph workflow scored the same as a plain tool loop. A one-shot text-to-SQL prompt on the same prepared
-data scores +42 against the agent's +67, at half the cost: the agent mostly answers more
+entries, removing the ones code can prove took correct answers from 3 to 16 of 30. On DABench, the
+largest gain came from reading numbers and dates correctly, with the agent's prompt unchanged. The
+LangGraph workflow scored the same as a plain tool loop. A one-shot text-to-SQL prompt on the same
+prepared data scores +42 against the agent's +67, at half the cost: the agent mostly answers more
 questions, not better ones. The workflow stays for checkpoints and verification, not for score.
 
 ## Quick start
@@ -89,7 +95,8 @@ access, which is not a hard boundary against kernel exploits. See the
 To run a released version without building, set `DA_AGENT_IMAGE=ghcr.io/qnghi13/da-agent` and
 `DA_AGENT_TAG` (for example `0.1.0`) in `.env`, then `docker compose pull` and
 `docker compose up -d --no-build`. Releases are published from version tags
-([ADR 0028](docs/adr/0028-release-images-to-ghcr.md)).
+([ADR 0028](docs/adr/0028-release-images-to-ghcr.md)). `0.1.0` is older than much of what this page
+describes, such as the fixed analyses, so build from source to get everything.
 
 `deploy/smoke.sh` checks a running stack without calling a model. `docker compose down` stops it;
 add `-v` to delete all data.
@@ -162,9 +169,17 @@ flowchart LR
 ```
 
 - **Deeper questions, computed by code.** "Why did revenue drop?", trends, forecasts, outliers,
-  and correlations run as fixed analyses: the model picks one, code computes it in the sandbox,
-  and the answer shows where a change happened, never a guessed cause. A button asks "why did it
-  change?" under any answer over time ([ADR 0051](docs/adr/0051-fixed-analyses.md)).
+  correlations, and statistical tests run as fixed analyses: the model picks one, code computes it
+  in the sandbox, and the answer shows where a change happened, never a guessed cause. A button
+  asks "why did it change?" under any answer over time
+  ([ADR 0051](docs/adr/0051-fixed-analyses.md), [ADR 0065](docs/adr/0065-statistical-tests.md)).
+- **Open questions become a short report.** For "How is the business doing?", deep analysis plans
+  up to 6 parts, runs each as a checked run, and writes a report. Code traces every number in the
+  report back to those runs. It is early: on a synthetic shop, its reports found the planted effect
+  for 2 of 5 open questions ([ADR 0062](docs/adr/0062-deep-analysis.md)).
+- **Findings before the first question.** After an upload, insight cards show large changes,
+  trends, and unusual days. The model only names the columns that matter; code computes the
+  findings ([ADR 0061](docs/adr/0061-insight-cards.md)).
 - **Results leave in full.** A query's whole result downloads as CSV (up to 1,000,000 rows),
   re-run in a sandbox from the stored query; charts download as PNG or SVG
   ([ADR 0032](docs/adr/0032-result-export.md)).
@@ -174,26 +189,59 @@ flowchart LR
 
 ## Evaluation
 
-On the [DataMate](docs/eval/README.md) benchmark of messy Vietnamese retail data, scored +1
-correct, −1 wrong, 0 abstained, with Groq `gpt-oss-20b` and the full pipeline from raw files.
-The dataset is from challenge.zalo.ai, used for non-commercial, educational purposes under its
-rules; it is not in this repository and is not redistributed.
+Two benchmarks, run with the full pipeline from raw files and Groq `gpt-oss-20b` unless noted.
+Neither dataset is in this repository. Details, the history of changes, and caveats are in
+[docs/eval](docs/eval/README.md).
 
+### DataMate: messy Vietnamese retail data
+
+Scored +1 correct, −1 wrong, 0 abstained. The dataset is from challenge.zalo.ai, used for
+non-commercial, educational purposes under its rules, and is not redistributed.
 
 | Set | Correct | Wrong | Abstained | Score | Cost |
 |---|---|---|---|---|---|
-| 150 dev questions (24 shops) | 62% | 27% | 11% | +53 | $0.38 |
-| 150 holdout questions (6 unseen shops, run once) | 60% | 31% | 9% | +44 | $0.30 |
-| Same 150 dev questions, current agent (2026-11-24) | 68% | 23% | 9% | +67 | $0.28 |
-| Same 150 dev questions, one-shot text-to-SQL baseline | 50% | 22% | 28% | +42 | $0.14 |
-| Same 150 dev questions, Gemma 4 12B on one RTX 5090 (2026-11-13) | 66% | 29% | 5% | +56 | GPU only |
+| 150 dev questions (24 shops), v0.1.0 | 62% | 27% | 11% | +53 | $0.38 |
+| 150 holdout questions (6 unseen shops, run once), v0.1.0 | 60% | 31% | 9% | +44 | $0.30 |
+| Same 150 dev questions, 2026-11-24 | 68% | 23% | 9% | +67 | $0.28 |
+| Same 150 dev questions, one-shot text-to-SQL baseline, 2026-11-24 | 50% | 22% | 28% | +42 | $0.14 |
+| Same 150 dev questions, 2026-11-30 | 72% | 21% | 7% | +76 | $0.31 |
+| Same 150 dev questions, Gemma 4 12B on one RTX 5090, 2026-11-13 | 66% | 29% | 5% | +56 | GPU only |
 
-Holdout is within noise of dev. The baseline reads the same prepared data and the whole
-rulebook, writes one query, and answers from it. The agent adds +25, mostly by answering more
-questions (137 against 108) rather than by answering them better (74% of answers right against
-69%): the baseline abstains when the model wants a second query. Served locally with vLLM, a 12B
-open-weight model matched Groq `gpt-oss-20b` run the same day (+56 each, one run). Details, the
-history of changes, and caveats are in [docs/eval](docs/eval/README.md).
+- **Each row is one run**, and gaps under about 10 points are noise. Holdout is within noise of
+  dev.
+- **Against the baseline, the agent adds +25**, mostly by answering more questions (137 against
+  108) rather than by answering them better (74% of answers right against 69%). The baseline reads
+  the same prepared data and the whole rulebook, writes one query, and answers from it. It abstains
+  when the model wants a second query.
+- **A 12B open-weight model served locally with vLLM** matched Groq `gpt-oss-20b` run the same day
+  (+56 each).
+
+### InfiAgent-DABench: other domains
+
+[InfiAgent-DABench](https://github.com/InfiAgent/InfiAgent) (ICML 2024) asks 257 questions about 52
+English CSV files. The files were split into dev and test before any result was seen. Accuracy
+counts every question, so an abstention is a miss.
+
+| Set | First run, 2026-12-23 | After the fixes, 2026-12-26 |
+|---|---|---|
+| Dev (118 questions) | 41.5% | 58.5% |
+| **Test (139 questions)** | **36.7%** | **55.4%** |
+| All (257 questions) | 38.9% | 56.8% |
+
+- **What was wrong:** numbers were read the Vietnamese way, so `12.345` became 12345, and date
+  formats such as `Mar 05, 2016` were left empty. Now code infers how each column writes numbers and
+  dates from all of its values ([ADR 0064](docs/adr/0064-column-locale.md)).
+- **What the gain is made of:** 39 of the 46 extra correct answers come from that fix, and 7 from a
+  larger output limit in the step that converts answers to the benchmark's format.
+- **How far to trust it:** the faults were found and fixed on dev only, and test traces were never
+  read, but the second test number is a re-run. Each column is one run, and the 95% interval for the
+  second test run is 47–63%. A later fix changed how 4 dev columns are read, which would likely
+  cost dev 2 questions; the test files were not affected.
+- **Next to published results:** the paper reports 60.7% for gpt-3.5-turbo and 79.0% for gpt-4.
+  The comparison is loose: their agents run Python, while this one has SQL and fixed analyses, and
+  the models are from different years.
+- **Still weak:** on the test split, 0 of 8 machine learning questions and 12 of 36 distribution
+  questions were right.
 
 ## Documentation
 
